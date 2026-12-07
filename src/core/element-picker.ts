@@ -9,70 +9,165 @@ const PICKER_STYLES = `
   inset: 0;
   z-index: 2147483647;
   pointer-events: none;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 .fp-highlight {
   position: fixed;
   box-sizing: border-box;
-  border: 2px solid #60a5fa;
-  background: rgba(59, 130, 246, 0.14);
-  border-radius: 6px;
-  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.7), 0 8px 24px rgba(0, 0, 0, 0.35);
-  transition: all 60ms ease-out;
+  border: 1.5px dashed #101114;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.86), 0 10px 26px rgba(15, 17, 21, 0.16);
+  transition: top 55ms ease-out, left 55ms ease-out, width 55ms ease-out, height 55ms ease-out;
   pointer-events: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .fp-highlight {
+    border-color: #f4f6fa;
+    box-shadow: 0 0 0 2px rgba(15, 17, 21, 0.78), 0 10px 26px rgba(0, 0, 0, 0.34);
+  }
 }
 
 .fp-highlight[data-iframe="true"] {
   border-color: #f59e0b;
-  background: rgba(245, 158, 11, 0.14);
+  box-shadow: 0 0 0 2px rgba(28, 22, 11, 0.8), 0 10px 26px rgba(245, 158, 11, 0.22);
 }
 
-.fp-hud {
-  position: fixed;
-  top: 14px;
-  left: 50%;
-  transform: translateX(-50%);
+.fp-inline-bar {
+  position: absolute;
+  top: -30px;
+  left: 0;
+  right: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.fp-highlight[data-pill-pos="below"] .fp-inline-bar {
+  top: calc(100% + 6px);
+}
+
+.fp-highlight[data-pill-pos="inside"] .fp-inline-bar {
+  top: 6px;
+  left: 6px;
+  right: 6px;
+}
+
+.fp-inline-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3.5px 9px;
   border-radius: 999px;
-  background: rgba(11, 14, 20, 0.94);
-  border: 1px solid rgba(96, 165, 250, 0.45);
-  color: #f8fafc;
-  font-size: 12px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  pointer-events: auto;
-  white-space: nowrap;
-}
-
-.fp-hud-tag {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  color: #93c5fd;
+  background: rgba(16, 18, 24, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f4f6fa;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  font-size: 10.5px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.fp-hud-warn {
+.fp-highlight[data-iframe="true"] .fp-inline-badge {
+  background: rgba(28, 22, 11, 0.96);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fcd34d;
+}
+
+.fp-tag-name {
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fp-tag-dims {
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  opacity: 0.6;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.fp-tag-warn {
   color: #fbbf24;
   font-weight: 600;
+  flex-shrink: 0;
 }
 
-.fp-hud-hint {
-  color: #94a3b8;
-  font-size: 11px;
-}
-
-.fp-hud-cancel {
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.08);
-  color: #f8fafc;
+.fp-inline-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
   border-radius: 999px;
-  padding: 2px 9px;
-  font-size: 11px;
+  background: rgba(16, 18, 24, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: rgba(244, 246, 250, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  font-size: 10px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+
+.fp-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.fp-cancel-btn {
+  border: none;
+  background: transparent;
+  color: rgba(244, 246, 250, 0.78);
+  font: inherit;
+  padding: 0 2px;
   cursor: pointer;
+}
+
+.fp-cancel-btn:hover {
+  color: #ffffff;
+}
+
+.fp-start-whisper {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(16, 18, 24, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f4f6fa;
+  font-size: 11px;
+  font-weight: 500;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
+  white-space: nowrap;
 }
 `;
 
@@ -80,8 +175,11 @@ export class ElementPicker {
   private active = false;
   private host: HTMLDivElement | null = null;
   private highlightBox: HTMLDivElement | null = null;
-  private tagLabel: HTMLSpanElement | null = null;
-  private warnLabel: HTMLSpanElement | null = null;
+  private tagNameEl: HTMLSpanElement | null = null;
+  private tagDimsEl: HTMLSpanElement | null = null;
+  private tagWarnEl: HTMLSpanElement | null = null;
+  private keysChipEl: HTMLDivElement | null = null;
+  private startWhisperEl: HTMLDivElement | null = null;
   private currentTarget: HTMLElement | null = null;
   private childStack: HTMLElement[] = [];
   private resolver: ((el: HTMLElement | null) => void) | null = null;
@@ -158,68 +256,123 @@ export class ElementPicker {
     highlight.className = 'fp-highlight';
     highlight.style.display = 'none';
 
-    const hud = this.doc.createElement('div');
-    hud.className = 'fp-hud';
+    const inlineBar = this.doc.createElement('div');
+    inlineBar.className = 'fp-inline-bar';
 
-    const tag = this.doc.createElement('span');
-    tag.className = 'fp-hud-tag';
-    tag.textContent = 'Hover any element';
+    const badge = this.doc.createElement('span');
+    badge.className = 'fp-inline-badge';
 
-    const warn = this.doc.createElement('span');
-    warn.className = 'fp-hud-warn';
-    warn.style.display = 'none';
+    const tagName = this.doc.createElement('span');
+    tagName.className = 'fp-tag-name';
 
-    const hint = this.doc.createElement('span');
-    hint.className = 'fp-hud-hint';
-    hint.textContent = 'Scroll / ↑↓ adjust · Click to float · Esc cancel';
+    const tagDims = this.doc.createElement('span');
+    tagDims.className = 'fp-tag-dims';
+
+    const tagWarn = this.doc.createElement('span');
+    tagWarn.className = 'fp-tag-warn';
+    tagWarn.style.display = 'none';
+
+    badge.append(tagName, tagDims, tagWarn);
+
+    const keysChip = this.doc.createElement('div');
+    keysChip.className = 'fp-inline-keys';
+
+    const arrowsKbd = this.doc.createElement('span');
+    arrowsKbd.className = 'fp-kbd';
+    arrowsKbd.textContent = '↑↓';
 
     const cancelBtn = this.doc.createElement('button');
     cancelBtn.type = 'button';
-    cancelBtn.className = 'fp-hud-cancel';
-    cancelBtn.textContent = 'Cancel';
+    cancelBtn.className = 'fp-cancel-btn';
+    cancelBtn.title = 'Cancel picking (Esc)';
+    cancelBtn.textContent = 'Esc';
     cancelBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       this.cancel();
     });
 
-    hud.append(tag, warn, hint, cancelBtn);
-    shadow.append(style, highlight, hud);
+    keysChip.append(arrowsKbd, cancelBtn);
+    inlineBar.append(badge, keysChip);
+    highlight.appendChild(inlineBar);
+
+    // Subtle start whisper shown only until the user hovers a target element
+    const startWhisper = this.doc.createElement('div');
+    startWhisper.className = 'fp-start-whisper';
+    const startText = this.doc.createElement('span');
+    startText.textContent = 'Click any element to float';
+    const startEsc = this.doc.createElement('button');
+    startEsc.type = 'button';
+    startEsc.className = 'fp-cancel-btn';
+    startEsc.textContent = 'Esc';
+    startEsc.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.cancel();
+    });
+    startWhisper.append(startText, startEsc);
+
+    shadow.append(style, highlight, startWhisper);
     (this.doc.body ?? this.doc.documentElement).appendChild(host);
 
     this.host = host;
     this.highlightBox = highlight;
-    this.tagLabel = tag;
-    this.warnLabel = warn;
+    this.tagNameEl = tagName;
+    this.tagDimsEl = tagDims;
+    this.tagWarnEl = tagWarn;
+    this.keysChipEl = keysChip;
+    this.startWhisperEl = startWhisper;
   }
 
   private setTarget(el: HTMLElement | null): void {
     this.currentTarget = el;
-    if (!this.highlightBox || !this.tagLabel || !this.warnLabel) return;
+    if (!this.highlightBox || !this.tagNameEl || !this.tagDimsEl || !this.tagWarnEl) return;
 
     if (!el || el === this.host || this.host?.contains(el)) {
       this.highlightBox.style.display = 'none';
+      if (this.startWhisperEl) this.startWhisperEl.style.display = 'inline-flex';
       return;
     }
 
+    if (this.startWhisperEl) this.startWhisperEl.style.display = 'none';
+
     const rect = el.getBoundingClientRect();
+    const top = Math.max(0, rect.top);
+    const left = Math.max(0, rect.left);
+    const width = Math.max(0, rect.width);
+    const height = Math.max(0, rect.height);
+
     this.highlightBox.style.display = 'block';
-    this.highlightBox.style.top = `${Math.max(0, rect.top)}px`;
-    this.highlightBox.style.left = `${Math.max(0, rect.left)}px`;
-    this.highlightBox.style.width = `${Math.max(0, rect.width)}px`;
-    this.highlightBox.style.height = `${Math.max(0, rect.height)}px`;
+    this.highlightBox.style.top = `${top}px`;
+    this.highlightBox.style.left = `${left}px`;
+    this.highlightBox.style.width = `${width}px`;
+    this.highlightBox.style.height = `${height}px`;
+
+    // Smart inline pill placement so it never clips off the top of the viewport
+    const viewH = this.win.innerHeight || 800;
+    if (top >= 34) {
+      this.highlightBox.dataset.pillPos = 'above';
+    } else if (top + height + 34 <= viewH) {
+      this.highlightBox.dataset.pillPos = 'below';
+    } else {
+      this.highlightBox.dataset.pillPos = 'inside';
+    }
+
+    if (this.keysChipEl) {
+      this.keysChipEl.style.display = width > 0 && width < 220 ? 'none' : 'inline-flex';
+    }
 
     const hasIframe = el.tagName === 'IFRAME' || Boolean(el.querySelector('iframe'));
     this.highlightBox.dataset.iframe = String(hasIframe);
 
-    const dims = `${Math.round(rect.width)}×${Math.round(rect.height)}`;
-    this.tagLabel.textContent = `${describeElement(el)} · ${dims}`;
+    this.tagNameEl.textContent = describeElement(el);
+    this.tagDimsEl.textContent = `${Math.round(width)} × ${Math.round(height)}`;
 
     if (hasIframe) {
-      this.warnLabel.textContent = 'Contains iframe (may reload)';
-      this.warnLabel.style.display = 'inline';
+      this.tagWarnEl.textContent = '· iframe may reload';
+      this.tagWarnEl.style.display = 'inline';
     } else {
-      this.warnLabel.style.display = 'none';
+      this.tagWarnEl.style.display = 'none';
     }
   }
 
@@ -292,8 +445,11 @@ export class ElementPicker {
     this.host?.remove();
     this.host = null;
     this.highlightBox = null;
-    this.tagLabel = null;
-    this.warnLabel = null;
+    this.tagNameEl = null;
+    this.tagDimsEl = null;
+    this.tagWarnEl = null;
+    this.keysChipEl = null;
+    this.startWhisperEl = null;
     this.currentTarget = null;
     this.childStack = [];
 
