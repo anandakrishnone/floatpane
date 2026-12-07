@@ -254,8 +254,12 @@ describe('DocumentPiPEngine', () => {
       sizeKey: 'music:mini-player',
     });
 
+    expect(pipDoc.querySelector('.fp-mini-header')).toBeNull();
+    expect(pipDoc.querySelector('.fp-mini-brand svg')).not.toBeNull();
     expect(pipDoc.querySelector('.fp-mini-track')?.textContent).toBe('Starboy');
     expect(pipDoc.querySelector('.fp-mini-artist')?.textContent).toBe('The Weeknd');
+    const fillWidth = pipDoc.querySelector<HTMLDivElement>('.fp-mini-rail-fill')?.style.width;
+    expect(fillWidth).toBe('28.26%');
 
     const buttons = Array.from(pipDoc.querySelectorAll<HTMLButtonElement>('.fp-mini-controls button'));
     buttons[1]?.click();
