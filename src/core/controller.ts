@@ -383,7 +383,9 @@ export class FloatPaneController {
           onSwitchToVideoPiP: () => {
             const video = session.video ?? findBestVideo(this.doc, this.win)?.video;
             if (video) {
-              void this.updateOverride(hostname, { drmSafeMode: true });
+              if (session.drmProtected) {
+                void this.updateOverride(hostname, { drmSafeMode: true });
+              }
               void this.openVideoPiP(video, session);
             }
           },
