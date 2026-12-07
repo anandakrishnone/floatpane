@@ -1,0 +1,205 @@
+import type { AdapterContext, AdapterSession, ChapterItem, PiPAction, SiteAdapter, WidgetPreset } from '../types/adapter';
+import { findBestVideo } from '../core/video-finder';
+import { getTextTrimmed, queryFirst, safeClick } from '../shared/dom';
+import { parseTimecode } from '../shared/time';
+import { createDomSubtitleObserver, extractPageTitle, isButtonActive } from './base';
+
+function isYouTubeHost(url: URL): boolean {
+  const host = url.hostname.toLowerCase();
+  if (host === 'music.youtube.com') return false;
+  return host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be';
+}
+
+export function extractYouTubeChapters(doc: Document): ChapterItem[] {
+  const chapters: ChapterItem[] = [];
+  const seen = new Set<number>();
+
+  // Strategy 1: Native YouTube chapter cards in engagement panel
+  const items = doc.querySelectorAll('ytd-macro-markers-list-item-renderer');
+  for (const item of items) {
+    const title = getTextTrimmed(item.querySelector('h4, .macro-markers'));
+    const rawTime = getTextTrimmed(item.querySelector('#time, .time'));
+    const startSeconds = parseTimecode(rawTime);
+    if (title && startSeconds !== null && !seen.has(startSeconds)) {
+      seen.add(startSeconds);
+      chapters.push({ title, startSeconds });
+    }
+  }
+  if (chapters.length > 0) {
+    return chapters.sort((a, b) => a.startSeconds - b.startSeconds);
+  }
+
+  // Strategy 2: Timestamp links inside video description (#description-inline-expander)
+  const desc = doc.querySelector('#description-inline-expander, #description');
+  if (desc) {
+    const links = desc.querySelectorAll<HTMLAnchorElement>('a[href*="t="]');
+    for (const link of links) {
+      const startSeconds = parseTimecode(getTextTrimmed(link));
+      if (startSeconds === null || seen.has(startSeconds)) continue;
+      const siblingText = (link.nextSibling?.textContent ?? '').replace(/^[\s\-–—:]+/, '').trim();
+      const title = siblingText.split('\n')[0]?.trim() || `Chapter ${chapters.length + 1}`;
+      seen.add(startSeconds);
+      chapters.push({ title, startSeconds });
+    }
+  }
+
+  return chapters.sort((a, b) => a.startSeconds - b.startSeconds);
+}
+
+function getYouTubeLiveChat(doc: Document): HTMLElement | null {
+  return queryFirst<HTMLElement>(doc, [
+    'ytd-live-chat-frame:not([collapsed])',
+    '#chat-container ytd-live-chat-frame',
+    '#chat',
+  ]);
+}
+
+export const youtubeAdapter: SiteAdapter = {
+  id: 'youtube',
+  name: 'YouTube',
+  category: 'video',
+  description: 'Chapters jump list, ±10s seek, playback speed, synced captions, playlist controls, and live chat drawer.',
+  priority: 80,
+
+  matches(url: URL): boolean {
+    return isYouTubeHost(url);
+  },
+
+  getPresets(doc: Document): WidgetPreset[] {
+    const presets: WidgetPreset[] = [];
+    if (getYouTubeLiveChat(doc)) {
+      presets.push({
+        id: 'yt-live-chat',
+        label: 'YouTube Live Chat',
+        description: 'Float just the live stream chat panel',
+        resolve: (d) => getYouTubeLiveChat(d),
+      });
+    }
+    presets.push({
+      id: 'yt-comments',
+      label: 'Comments Thread',
+      description: 'Float the comments section while scrolling or working',
+      resolve: (d) => d.querySelector<HTMLElement>('#comments'),
+    });
+    return presets;
+  },
+
+  canAutoPiP(doc: Document): boolean {
+    const best = findBestVideo(doc);
+    return Boolean(best?.playing);
+  },
+
+  createSession(ctx: AdapterContext): AdapterSession | null {
+    const { doc, win, presetId, siteConfig } = ctx;
+
+    if (presetId) {
+      const preset = this.getPresets?.(doc, ctx.url).find((p) => p.id === presetId);
+      const el = preset?.resolve(doc);
+      if (el) {
+        return {
+          adapterId: 'youtube',
+          presentation: 'reparent-element',
+          title: preset?.label ?? 'YouTube Panel',
+          targetElement: el,
+          preservePageStyles: true,
+        };
+      }
+    }
+
+    const video =
+      doc.querySelector<HTMLVideoElement>('video.html5-main-video') ?? findBestVideo(doc, win)?.video ?? null;
+    if (!video) return null;
+
+    const title = extractPageTitle(doc, 'YouTube', [
+      'h1.ytd-watch-metadata yt-formatted-string',
+      'h1.title yt-formatted-string',
+      '#title h1',
+    ]).replace(/\s*-\s*YouTube$/, '');
+
+    const liveChatEl = getYouTubeLiveChat(doc);
+
+    const buildActions = (): PiPAction[] => {
+      const actions: PiPAction[] = [];
+
+      const skipAdBtn = queryFirst<HTMLElement>(doc, [
+        '.ytp-skip-ad-button',
+        '.ytp-ad-skip-button',
+        '.ytp-ad-skip-button-modern',
+      ]);
+      if (skipAdBtn) {
+        actions.push({
+          id: 'skip-ad',
+          label: 'Skip Ad',
+          icon: '⏭',
+          active: true,
+          run: () => {
+            safeClick(skipAdBtn);
+          },
+        });
+      }
+
+      const prevBtn = doc.querySelector<HTMLElement>('.ytp-prev-button');
+      if (prevBtn && prevBtn.style.display !== 'none') {
+        actions.push({
+          id: 'prev',
+          label: 'Prev',
+          icon: '⏮',
+          run: () => {
+            safeClick(prevBtn);
+          },
+        });
+      }
+
+      const nextBtn = doc.querySelector<HTMLElement>('.ytp-next-button');
+      if (nextBtn) {
+        actions.push({
+          id: 'next',
+          label: 'Next',
+          icon: '⏭',
+          run: () => {
+            safeClick(nextBtn);
+          },
+        });
+      }
+
+      const ccBtn = doc.querySelector<HTMLElement>('.ytp-subtitles-button');
+      if (ccBtn) {
+        actions.push({
+          id: 'captions',
+          label: 'CC',
+          icon: '',
+          active: isButtonActive(ccBtn),
+          title: 'Toggle YouTube captions',
+          run: () => {
+            safeClick(ccBtn);
+          },
+        });
+      }
+
+      return actions;
+    };
+
+    return {
+      adapterId: 'youtube',
+      presentation: siteConfig.preferredMode === 'video' ? 'video-pip-only' : 'reparent-video',
+      title,
+      targetElement: video,
+      video,
+      chapters: () => extractYouTubeChapters(doc),
+      captionObserver: createDomSubtitleObserver(doc, [
+        '.ytp-caption-segment',
+        '.caption-window .captions-text',
+      ]),
+      actions: buildActions,
+      sidePanel: liveChatEl
+        ? {
+            id: 'yt-chat',
+            label: 'Live Chat',
+            element: liveChatEl,
+            defaultOpen: false,
+            width: 300,
+          }
+        : undefined,
+    };
+  },
+};
