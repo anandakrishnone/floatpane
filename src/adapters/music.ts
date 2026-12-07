@@ -117,7 +117,42 @@ export const musicAdapter: SiteAdapter = {
         const prevBtn = ctx.doc.querySelector<HTMLElement>('[data-testid="control-button-skip-back"]');
         const playBtn = ctx.doc.querySelector<HTMLElement>('[data-testid="control-button-playpause"]');
         const nextBtn = ctx.doc.querySelector<HTMLElement>('[data-testid="control-button-skip-forward"]');
+        const likeBtn = queryFirst<HTMLElement>(ctx.doc, [
+          '[data-testid="now-playing-widget"] [data-testid="add-button"]',
+          '[data-testid="add-button"]',
+          'button[aria-label*="Save to Your Library" i]',
+          'button[aria-label*="Remove from Your Library" i]',
+        ]);
         const muteBtn = ctx.doc.querySelector<HTMLElement>('[data-testid="volume-bar-toggle-mute-button"]');
+
+        const isLiked = Boolean(
+          likeBtn &&
+            (likeBtn.getAttribute('aria-checked') === 'true' ||
+              likeBtn.getAttribute('aria-pressed') === 'true' ||
+              /remove|saved/i.test(likeBtn.getAttribute('aria-label') ?? '')),
+        );
+
+        const fourthAction: PiPAction = likeBtn
+          ? {
+              id: 'like',
+              label: '',
+              icon: isLiked ? '♥' : '♡',
+              title: isLiked ? 'Remove from Liked' : 'Save to Liked',
+              active: isLiked,
+              run: () => {
+                safeClick(likeBtn);
+              },
+            }
+          : {
+              id: 'mute',
+              label: '',
+              icon: '🔊',
+              title: 'Toggle mute',
+              disabled: !muteBtn,
+              run: () => {
+                safeClick(muteBtn);
+              },
+            };
 
         return [
           {
@@ -150,16 +185,7 @@ export const musicAdapter: SiteAdapter = {
               safeClick(nextBtn);
             },
           },
-          {
-            id: 'mute',
-            label: '',
-            icon: '🔊',
-            title: 'Toggle mute',
-            disabled: !muteBtn,
-            run: () => {
-              safeClick(muteBtn);
-            },
-          },
+          fourthAction,
         ];
       }
 
@@ -168,6 +194,11 @@ export const musicAdapter: SiteAdapter = {
       const playBtn = queryFirst<HTMLElement>(ctx.doc, ['#play-pause-button', '.play-pause-button']);
       const nextBtn = queryFirst<HTMLElement>(ctx.doc, ['.next-button', 'tp-yt-paper-icon-button.next-button']);
       const likeBtn = queryFirst<HTMLElement>(ctx.doc, ['ytmusic-like-button-renderer .like']);
+      const ytLiked = Boolean(
+        likeBtn &&
+          (likeBtn.getAttribute('aria-pressed') === 'true' ||
+            likeBtn.getAttribute('aria-checked') === 'true'),
+      );
 
       return [
         {
@@ -203,8 +234,9 @@ export const musicAdapter: SiteAdapter = {
         {
           id: 'like',
           label: '',
-          icon: '👍',
-          title: 'Like track',
+          icon: ytLiked ? '♥' : '♡',
+          title: ytLiked ? 'Unlike track' : 'Like track',
+          active: ytLiked,
           disabled: !likeBtn,
           run: () => {
             safeClick(likeBtn);
@@ -228,7 +260,7 @@ export const musicAdapter: SiteAdapter = {
             }
           }
         : undefined,
-      defaultSize: { width: 350, height: 196 },
+      defaultSize: { width: 380, height: 80 },
     };
   },
 };
