@@ -1,5 +1,12 @@
 import type { AdapterSession, SerializedPreset, SiteAdapter } from '../types/adapter';
-import type { ActionResult, ActivePiPState, TabStatusResponse } from '../types/messages';
+import type {
+  ActionResult,
+  ActivePiPState,
+  MediaTelemetry,
+  SiteBrandId,
+  TabStatusResponse,
+} from '../types/messages';
+import { formatTime } from '../shared/time';
 import {
   DEFAULT_SETTINGS,
   resolveSiteConfig,
@@ -102,6 +109,8 @@ export class FloatPaneController {
       adapter.id === 'meetings' ||
       presets.some((p) => p.available);
 
+    const media = this.buildMediaTelemetry(url, adapter, siteConfig, videos, iframeVideoCount);
+
     return {
       ok: true,
       hostname,
@@ -112,6 +121,7 @@ export class FloatPaneController {
         category: adapter.category,
         description: adapter.description,
       },
+      media,
       capabilities,
       pip: { ...this.currentState },
       pickerActive: this.picker.isActive(),
@@ -120,6 +130,123 @@ export class FloatPaneController {
       canPopMedia,
       presets,
       siteConfig,
+    };
+  }
+
+  private detectSiteBrand(url: URL): SiteBrandId {
+    const host = url.hostname.toLowerCase();
+    if (host === 'music.youtube.com') return 'ytmusic';
+    if (host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be') return 'youtube';
+    if (host === 'netflix.com' || host.endsWith('.netflix.com')) return 'netflix';
+    if (host === 'primevideo.com' || host.endsWith('.primevideo.com') || host.includes('amazon.')) return 'prime';
+    if (host === 'hotstar.com' || host.endsWith('.hotstar.com') || host.includes('jiocinema.')) return 'hotstar';
+    if (host === 'meet.google.com') return 'meet';
+    if (host === 'zoom.us' || host.endsWith('.zoom.us')) return 'zoom';
+    if (host === 'teams.microsoft.com' || host === 'teams.live.com') return 'teams';
+    if (host === 'twitch.tv' || host.endsWith('.twitch.tv')) return 'twitch';
+    if (host === 'kick.com' || host.endsWith('.kick.com')) return 'kick';
+    if (host === 'open.spotify.com') return 'spotify';
+    if (host === 'chatgpt.com' || host === 'chat.openai.com') return 'chatgpt';
+    if (host === 'claude.ai') return 'claude';
+    if (host === 'gemini.google.com') return 'gemini';
+    if (host === 'github.com') return 'github';
+    return 'generic';
+  }
+
+  private buildMediaTelemetry(
+    url: URL,
+    adapter: SiteAdapter,
+    siteConfig: ReturnType<typeof resolveSiteConfig>,
+    videos: HTMLVideoElement[],
+    iframeVideoCount: number,
+  ): MediaTelemetry {
+    const brand = this.detectSiteBrand(url);
+    const best = findBestVideo(this.doc, this.win);
+    const previewSession = adapter.createSession({
+      doc: this.doc,
+      win: this.win,
+      url,
+      settings: this.settings,
+      siteConfig,
+    });
+
+    const cleanTitle = (
+      this.currentState.title ||
+      previewSession?.title ||
+      this.doc.title ||
+      url.hostname
+    )
+      .replace(/\s*[-|·]\s*(YouTube|Netflix|Twitch|Spotify|Google Meet)$/i, '')
+      .trim();
+
+    let isPlaying = Boolean(best?.playing);
+    let progress: number | null = null;
+    let timePart = '';
+
+    if (previewSession?.presentation === 'mini-player') {
+      const snap = previewSession.trackSnapshot?.();
+      if (snap) {
+        isPlaying = snap.isPlaying;
+        if (typeof snap.duration === 'number' && snap.duration > 0) {
+          progress = Math.max(0, Math.min(1, (snap.currentTime ?? 0) / snap.duration));
+          timePart = `${formatTime(snap.currentTime)} / ${formatTime(snap.duration)}`;
+        }
+        return {
+          title: snap.subtitle ? `${snap.title} — ${snap.subtitle}` : snap.title || cleanTitle,
+          subtitle: this.currentState.active
+            ? 'Floating · Mini-Player'
+            : [previewSession.title, timePart || (isPlaying ? 'Playing' : 'Paused')]
+                .filter(Boolean)
+                .join(' · '),
+          brand,
+          isPlaying,
+          progress,
+          ctaLabel: 'Mini-Player',
+        };
+      }
+    }
+
+    const activeVideo = previewSession?.video ?? best?.video ?? null;
+    if (activeVideo) {
+      if (Number.isFinite(activeVideo.duration) && activeVideo.duration > 0) {
+        progress = Math.max(0, Math.min(1, activeVideo.currentTime / activeVideo.duration));
+        timePart = formatTime(activeVideo.currentTime);
+      } else if (isPlaying) {
+        timePart = 'Live';
+      }
+    }
+
+    const totalVideos = videos.length + iframeVideoCount;
+    const siteLabel = adapter.id === 'universal' ? url.hostname : adapter.name;
+    let subtitle = '';
+    if (this.currentState.active) {
+      subtitle = `Floating · ${this.currentState.mode === 'document' ? 'Enhanced' : 'Video PiP'}`;
+    } else if (activeVideo) {
+      const stateWord = isPlaying ? 'Playing' : 'Paused';
+      subtitle = [siteLabel, timePart, stateWord].filter(Boolean).join(' · ');
+    } else if (iframeVideoCount > 0) {
+      subtitle = `${url.hostname} · ${iframeVideoCount} embedded video${iframeVideoCount === 1 ? '' : 's'}`;
+    } else if (adapter.id === 'meetings') {
+      subtitle = `${siteLabel} · Call ready`;
+    } else if (adapter.id === 'productivity') {
+      subtitle = `${url.hostname} · Panel ready`;
+    } else if (totalVideos === 0) {
+      subtitle = `${url.hostname} · No video`;
+    }
+
+    let ctaLabel = 'Float Video';
+    if (adapter.id === 'meetings') ctaLabel = 'Float Call';
+    else if (adapter.id === 'music') ctaLabel = 'Mini-Player';
+    else if (adapter.id === 'productivity') ctaLabel = 'Float Panel';
+    else if (totalVideos === 0) ctaLabel = 'Float Page';
+
+    return {
+      title: cleanTitle || url.hostname,
+      subtitle,
+      brand,
+      isPlaying,
+      progress,
+      ctaLabel,
     };
   }
 
