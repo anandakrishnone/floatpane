@@ -4,7 +4,7 @@ import App from '../src/entrypoints/popup/App';
 import type { TabStatusResponse } from '../src/types/messages';
 
 describe('Popup App', () => {
-  it('renders detected site adapter, video count, presets, and dispatches TOGGLE_PIP', async () => {
+  it('renders B2 spatial tiles, live media header, progress bar, DRM Safe chip, and dispatches TOGGLE_PIP', async () => {
     const status: TabStatusResponse = {
       ok: true,
       hostname: 'www.netflix.com',
@@ -14,6 +14,14 @@ describe('Popup App', () => {
         name: 'OTT Streaming',
         category: 'ott',
         description: 'Netflix, Prime Video & JioHotstar subtitles + DRM Safe fallback.',
+      },
+      media: {
+        title: 'Dark · S1 E1',
+        subtitle: 'OTT Streaming · 24:18 · Playing',
+        brand: 'netflix',
+        isPlaying: true,
+        progress: 0.45,
+        ctaLabel: 'Float Video',
       },
       capabilities: {
         documentPiP: true,
@@ -52,14 +60,15 @@ describe('Popup App', () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByText('www.netflix.com')).toBeInTheDocument();
+      expect(screen.getByText('Dark · S1 E1')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('OTT Streaming')).toBeInTheDocument();
-    expect(screen.getByText(/1 video detected/)).toBeInTheDocument();
-    expect(screen.getByText(/DRM Safe Mode/)).toBeInTheDocument();
+    expect(screen.getByText('OTT Streaming · 24:18 · Playing')).toBeInTheDocument();
+    expect(screen.getByLabelText('Playback progress')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /DRM Safe/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Auto-PiP/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Pop Out Now/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Float Video/i }));
 
     await waitFor(() => {
       expect(sendSpy).toHaveBeenCalledWith(7, { type: 'TOGGLE_PIP' }, { frameId: 0 });
@@ -76,7 +85,7 @@ describe('Popup App', () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Open any website tab/i)).toBeInTheDocument();
+      expect(screen.getByText(/Open any webpage/i)).toBeInTheDocument();
     });
   });
 });
