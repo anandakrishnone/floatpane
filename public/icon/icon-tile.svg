@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="fp-tile-bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#171920"/>
+      <stop offset="100%" stop-color="#090A0D"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#fp-tile-bg)" stroke="#2E3340" stroke-width="2.5"/>
+  <g transform="translate(64 64) scale(0.84) translate(-64 -62)">
+    <path d="M64 23 H40 C31.2 23 24 30.2 24 39 V80 H76" stroke="#F4F6FA" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="24" cy="102" r="6.8" fill="#F4F6FA"/>
+    <rect x="56" y="16" width="53" height="44" rx="13" fill="#F4F6FA"/>
+    <path d="M77.44 31.19 L89.31 38 L77.44 44.81 Z" fill="#0D0F14"/>
+  </g>
+</svg>
