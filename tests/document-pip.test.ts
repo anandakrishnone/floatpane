@@ -96,8 +96,9 @@ describe('DocumentPiPEngine', () => {
     expect(opened).toBe(true);
     expect(engine.isActive()).toBe(true);
 
-    // Video moved into PiP document and placeholder placed between before & after
+    // Video moved into PiP document with ZERO duplicate FloatPane topbar (Pure Edge)
     expect(pipDoc.body.contains(video)).toBe(true);
+    expect(pipDoc.querySelector('.fp-topbar')).toBeNull();
     const placeholder = wrapper.querySelector('[data-floatpane-placeholder="true"]');
     expect(placeholder).not.toBeNull();
     expect(before.nextSibling).toBe(placeholder);
@@ -109,12 +110,18 @@ describe('DocumentPiPEngine', () => {
       'The question is not where, but when.',
     );
 
-    // Chapter select triggers seekTo
-    const select = pipDoc.querySelector<HTMLSelectElement>('select.fp-select');
-    expect(select).not.toBeNull();
-    select!.value = '95';
-    select!.dispatchEvent(new Event('change'));
+    // Segmented chapter scrubber renders proportional chapter segments & clicking seeks
+    const segments = pipDoc.querySelectorAll<HTMLDivElement>('.fp-chapter-seg');
+    expect(segments.length).toBe(2);
+    const act1Seg = pipDoc.querySelector<HTMLDivElement>('.fp-chapter-seg[data-chapter-start="95"]');
+    expect(act1Seg).not.toBeNull();
+    act1Seg!.click();
     expect(seekToSpy).toHaveBeenCalledWith(95);
+
+    // SVG action controls render (including Frameless / DRM Safe switch button)
+    const framelessBtn = pipDoc.querySelector<HTMLButtonElement>('button[data-action="frameless"]');
+    expect(framelessBtn).not.toBeNull();
+    expect(framelessBtn?.querySelector('svg')).not.toBeNull();
 
     // Close triggers pagehide -> restores video back to exact original DOM slot
     mockWin.close();
@@ -122,6 +129,42 @@ describe('DocumentPiPEngine', () => {
     expect(wrapper.querySelector('[data-floatpane-placeholder="true"]')).toBeNull();
     expect(before.nextSibling).toBe(video);
     expect(video.nextSibling).toBe(after);
+  });
+
+  it('switches to Frameless Native Video PiP when frameless action button is clicked', async () => {
+    const { mockWin, pipDoc } = createMockPiPWindow();
+    Object.defineProperty(window, 'documentPictureInPicture', {
+      configurable: true,
+      value: {
+        requestWindow: vi.fn().mockResolvedValue(mockWin),
+      },
+    });
+
+    const video = document.createElement('video');
+    document.body.appendChild(video);
+    const switchSpy = vi.fn();
+
+    const engine = new DocumentPiPEngine(window, document);
+    await engine.open({
+      session: {
+        adapterId: 'youtube',
+        presentation: 'reparent-video',
+        title: 'Demo',
+        targetElement: video,
+        video,
+      },
+      settings: DEFAULT_SETTINGS,
+      sizeKey: 'youtube:reparent-video',
+      onSwitchToVideoPiP: switchSpy,
+    });
+
+    const framelessBtn = pipDoc.querySelector<HTMLButtonElement>('button[data-action="frameless"]');
+    expect(framelessBtn).not.toBeNull();
+    framelessBtn!.click();
+
+    expect(switchSpy).toHaveBeenCalledTimes(1);
+    expect(engine.isActive()).toBe(false);
+    expect(document.body.contains(video)).toBe(true);
   });
 
   it('reparents arbitrary elements with synced page styles and restores sidePanel cleanly', async () => {
