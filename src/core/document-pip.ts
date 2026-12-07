@@ -3,7 +3,7 @@ import type { FloatPaneSettings, WindowSize } from '../types/settings';
 import { syncDocumentStyles } from '../shared/dom';
 import { getSavedWindowSize, saveWindowSize } from '../shared/storage';
 import { clampRate, formatTime, nextSpeedPreset } from '../shared/time';
-import { createPiPIcon, type PiPIconName } from './pip-icons';
+import { createMusicBrandIcon, createPiPIcon, type PiPIconName } from './pip-icons';
 import { getDocumentPiPBaseStyles, HOST_PLACEHOLDER_STYLES } from './pip-styles';
 
 interface ReparentHandle {
@@ -30,7 +30,7 @@ function getDefaultWindowSize(session: AdapterSession): WindowSize {
   if (session.defaultSize) return session.defaultSize;
   switch (session.presentation) {
     case 'mini-player':
-      return { width: 340, height: 185 };
+      return { width: 380, height: 80 };
     case 'reparent-element':
       return { width: 460, height: 540 };
     default: {
@@ -87,6 +87,10 @@ function resolveActionIcon(action: PiPAction): { icon?: PiPIconName; showLabel: 
       return { icon: 'clip', showLabel: false };
     case 'play-pause':
       return { icon: action.icon === '▶' ? 'play' : 'pause', showLabel: false };
+    case 'like':
+      return { icon: action.active ? 'heartFilled' : 'heart', showLabel: false };
+    case 'mute':
+      return { icon: 'volume', showLabel: false };
     default:
       return { showLabel: true };
   }
@@ -981,104 +985,130 @@ export class DocumentPiPEngine {
   }
 
   private renderMiniPlayer(pipDoc: Document, pipWin: Window, session: AdapterSession): void {
+    const isYtMusic = /youtube/i.test(session.title);
+    const service: 'spotify' | 'ytmusic' = isYtMusic ? 'ytmusic' : 'spotify';
+
     const root = pipDoc.createElement('div');
     root.className = 'fp-mini';
+    root.dataset.service = service;
 
-    const header = pipDoc.createElement('div');
-    header.className = 'fp-mini-header';
-
-    const badge = pipDoc.createElement('span');
-    badge.className = 'fp-badge';
-    badge.textContent = session.title;
-
-    const closeBtn = pipDoc.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'fp-btn';
-    closeBtn.title = 'Return to tab';
-    setButtonIcon(pipDoc, closeBtn, 'return');
-    closeBtn.addEventListener('click', () => this.close());
-    header.append(badge, closeBtn);
-
-    const body = pipDoc.createElement('div');
-    body.className = 'fp-mini-body';
+    // 48×48 album artwork tile with graceful music-note fallback
+    const artWrap = pipDoc.createElement('div');
+    artWrap.className = 'fp-mini-art-wrap';
 
     const art = pipDoc.createElement('img');
     art.className = 'fp-mini-art';
     art.alt = 'Track artwork';
+    art.hidden = true;
 
+    const fallbackIcon = createPiPIcon(pipDoc, 'musicNote', 18);
+    artWrap.append(art, fallbackIcon);
+
+    // Track title + official brand icon + artist
     const meta = pipDoc.createElement('div');
     meta.className = 'fp-mini-meta';
 
     const trackEl = pipDoc.createElement('div');
     trackEl.className = 'fp-mini-track';
-    trackEl.textContent = 'Nothing playing';
+    trackEl.textContent = session.title;
 
-    const artistEl = pipDoc.createElement('div');
+    const subRow = pipDoc.createElement('div');
+    subRow.className = 'fp-mini-sub';
+
+    const brandWrap = pipDoc.createElement('span');
+    brandWrap.className = 'fp-mini-brand';
+    brandWrap.appendChild(createMusicBrandIcon(pipDoc, service, 13));
+
+    const artistEl = pipDoc.createElement('span');
     artistEl.className = 'fp-mini-artist';
-    artistEl.textContent = session.subtitle ?? '';
-    meta.append(trackEl, artistEl);
-    body.append(art, meta);
+    artistEl.textContent = session.subtitle || session.title;
 
-    const progressRow = pipDoc.createElement('div');
-    progressRow.className = 'fp-progress-row';
+    subRow.append(brandWrap, artistEl);
+    meta.append(trackEl, subRow);
 
-    const curEl = pipDoc.createElement('span');
-    curEl.className = 'fp-time';
-    curEl.textContent = '0:00';
-
-    const bar = pipDoc.createElement('input');
-    bar.type = 'range';
-    bar.className = 'fp-range';
-    bar.min = '0';
-    bar.max = '100';
-    bar.value = '0';
-    bar.disabled = !session.seekTo;
-    bar.addEventListener('input', () => {
-      session.seekTo?.(Number(bar.value));
-    });
-
-    const durEl = pipDoc.createElement('span');
-    durEl.className = 'fp-time';
-    durEl.textContent = '0:00';
-    progressRow.append(curEl, bar, durEl);
-
+    // Inline transport controls (Prev / Play-Pause / Next / Like or Mute)
     const controls = pipDoc.createElement('div');
     controls.className = 'fp-mini-controls';
 
+    // Edge-hugging full-width bottom progress hairline
+    const rail = pipDoc.createElement('div');
+    rail.className = 'fp-mini-rail';
+    rail.setAttribute('role', 'slider');
+    rail.setAttribute('aria-label', 'Track progress');
+    rail.setAttribute('aria-valuemin', '0');
+    rail.setAttribute('aria-disabled', String(!session.seekTo));
+
+    const railTrack = pipDoc.createElement('div');
+    railTrack.className = 'fp-mini-rail-track';
+
+    const railFill = pipDoc.createElement('div');
+    railFill.className = 'fp-mini-rail-fill';
+    railTrack.appendChild(railFill);
+    rail.appendChild(railTrack);
+
+    let lastDuration = 0;
+    const seekFromClientX = (clientX: number) => {
+      if (!session.seekTo || lastDuration <= 0) return;
+      const rect = rail.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      session.seekTo(pct * lastDuration);
+    };
+
+    rail.addEventListener('pointerdown', (ev) => {
+      if (!session.seekTo || lastDuration <= 0) return;
+      seekFromClientX(ev.clientX);
+    });
+
+    let lastActionsSignature = '';
     const refresh = () => {
       const snap = session.trackSnapshot?.();
       if (snap) {
         trackEl.textContent = snap.title || session.title;
-        artistEl.textContent = snap.subtitle ?? '';
+        artistEl.textContent = snap.subtitle || session.title;
         if (snap.artwork) {
-          art.src = snap.artwork;
-          art.style.display = 'block';
+          if (art.src !== snap.artwork) art.src = snap.artwork;
+          art.hidden = false;
+          fallbackIcon.style.display = 'none';
         } else {
-          art.style.display = 'none';
+          art.hidden = true;
+          fallbackIcon.style.display = '';
         }
+
         if (
           typeof snap.duration === 'number' &&
           Number.isFinite(snap.duration) &&
           snap.duration > 0
         ) {
-          bar.max = String(snap.duration);
-          bar.value = String(Math.min(snap.currentTime ?? 0, snap.duration));
-          curEl.textContent = formatTime(snap.currentTime);
-          durEl.textContent = formatTime(snap.duration);
+          lastDuration = snap.duration;
+          const pct = Math.max(0, Math.min(100, ((snap.currentTime ?? 0) / snap.duration) * 100));
+          railFill.style.width = `${pct.toFixed(2)}%`;
+          rail.setAttribute('aria-valuemax', String(Math.round(snap.duration)));
+          rail.setAttribute('aria-valuenow', String(Math.round(snap.currentTime ?? 0)));
+          rail.title = `${formatTime(snap.currentTime)} / ${formatTime(snap.duration)}`;
         } else {
-          curEl.textContent = formatTime(snap.currentTime);
-          durEl.textContent = '--:--';
+          lastDuration = 0;
+          railFill.style.width = '0%';
         }
       }
 
-      controls.textContent = '';
       const actions = session.actions?.() ?? [];
-      for (const action of actions) {
-        const btn = this.createActionButton(pipDoc, action, refresh);
-        if (action.id === 'play-pause') {
-          btn.className = 'fp-mini-play';
+      const sig = actions
+        .map((a) => `${a.id}|${a.icon ?? ''}|${Boolean(a.active)}|${Boolean(a.disabled)}`)
+        .join(';;');
+      if (sig !== lastActionsSignature) {
+        lastActionsSignature = sig;
+        controls.textContent = '';
+        for (const action of actions) {
+          const btn = this.createActionButton(pipDoc, action, () => {
+            lastActionsSignature = '';
+            refresh();
+          });
+          if (action.id === 'play-pause') {
+            btn.className = 'fp-mini-play';
+          }
+          controls.appendChild(btn);
         }
-        controls.appendChild(btn);
       }
     };
 
@@ -1086,7 +1116,25 @@ export class DocumentPiPEngine {
     const timer = pipWin.setInterval(refresh, 500);
     this.cleanupFns.push(() => pipWin.clearInterval(timer));
 
-    root.append(header, body, progressRow, controls);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        this.close();
+      } else if (event.key === ' ') {
+        event.preventDefault();
+        const playAction = session.actions?.().find((a) => a.id === 'play-pause');
+        if (playAction) {
+          void Promise.resolve(playAction.run()).then(() => {
+            lastActionsSignature = '';
+            refresh();
+          });
+        }
+      }
+    };
+    pipWin.addEventListener('keydown', onKeyDown);
+    this.cleanupFns.push(() => pipWin.removeEventListener('keydown', onKeyDown));
+
+    root.append(artWrap, meta, controls, rail);
     pipDoc.body.appendChild(root);
   }
 
