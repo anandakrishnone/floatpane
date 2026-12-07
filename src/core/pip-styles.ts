@@ -418,130 +418,203 @@ html, body {
   overflow: auto;
 }
 
-/* Music Mini-Player presentation (to be refined in Surface 03) */
+/* ============================================================
+   03 · MUSIC MINI-PLAYER (C · Slim Floating Strip · Adaptive)
+   ============================================================ */
 .fp-mini {
+  --fp-mini-bg: #12141b;
+  --fp-mini-ink: #f4f6fa;
+  --fp-mini-muted: rgba(244, 246, 250, 0.62);
+  --fp-mini-hover: rgba(255, 255, 255, 0.12);
+  --fp-mini-border: rgba(255, 255, 255, 0.12);
+  --fp-mini-play-bg: #ffffff;
+  --fp-mini-play-ink: #0f1115;
+  --fp-mini-rail-track: rgba(255, 255, 255, 0.14);
+  --fp-mini-rail-fill: #ffffff;
+  --fp-mini-art-bg: #1c1f29;
+
   position: relative;
   width: 100%;
   height: 100%;
   box-sizing: border-box;
-  padding: 14px;
+  padding: 0 12px 3px;
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 10px;
-  background: radial-gradient(circle at top left, #1c2944 0%, #0b0f17 75%);
+  align-items: center;
+  gap: 11px;
+  background: var(--fp-mini-bg);
+  color: var(--fp-mini-ink);
   overflow: hidden;
+  user-select: none;
 }
 
-.fp-mini-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+@media (prefers-color-scheme: light) {
+  .fp-mini {
+    --fp-mini-bg: #ffffff;
+    --fp-mini-ink: #0f1115;
+    --fp-mini-muted: #5f6777;
+    --fp-mini-hover: rgba(15, 17, 21, 0.08);
+    --fp-mini-border: rgba(15, 17, 21, 0.1);
+    --fp-mini-play-bg: #101114;
+    --fp-mini-play-ink: #ffffff;
+    --fp-mini-rail-track: rgba(15, 17, 21, 0.1);
+    --fp-mini-rail-fill: #101114;
+    --fp-mini-art-bg: #f1f3f7;
+  }
 }
 
-.fp-badge {
+.fp-mini-art-wrap {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  overflow: hidden;
   flex-shrink: 0;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--fp-text);
-}
-
-.fp-mini-body {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
+  background: var(--fp-mini-art-bg);
+  border: 1px solid var(--fp-mini-border);
+  display: grid;
+  place-items: center;
+  color: var(--fp-mini-muted);
 }
 
 .fp-mini-art {
-  width: 64px;
-  height: 64px;
-  border-radius: 10px;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid var(--fp-border);
+  display: block;
 }
 
 .fp-mini-meta {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2.5px;
 }
 
 .fp-mini-track {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--fp-text);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--fp-mini-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.fp-mini-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--fp-mini-muted);
+}
+
+.fp-mini-brand {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
 }
 
 .fp-mini-artist {
-  margin-top: 3px;
-  font-size: 12px;
-  color: var(--fp-muted);
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.fp-progress-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.fp-range {
-  -webkit-appearance: none;
-  appearance: none;
-  flex: 1;
-  height: 3.5px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.22);
-  outline: none;
-  cursor: pointer;
-}
-
-.fp-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #ffffff;
 }
 
 .fp-mini-controls {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.fp-mini-controls .fp-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--fp-mini-ink);
+}
+
+.fp-mini-controls .fp-btn:hover:not(:disabled) {
+  background: var(--fp-mini-hover);
+}
+
+.fp-mini-controls .fp-btn[data-action-id="like"][data-active="true"] {
+  background: transparent;
+  color: #22c55e;
+}
+
+.fp-mini[data-service="ytmusic"] .fp-mini-controls .fp-btn[data-action-id="like"][data-active="true"] {
+  color: #ff4d4d;
 }
 
 .fp-mini-play {
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
   border-radius: 999px;
   border: none;
-  background: #ffffff;
-  color: #0f1115;
-  font-size: 14px;
-  font-weight: 700;
+  background: var(--fp-mini-play-bg);
+  color: var(--fp-mini-play-ink);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  transition: transform 90ms ease, opacity 110ms ease;
 }
 
-.fp-mini-play:hover {
-  background: rgba(255, 255, 255, 0.9);
+.fp-mini-play:hover:not(:disabled) {
+  transform: scale(1.05);
+}
+
+.fp-mini-play:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.fp-mini-play:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fp-mini-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  padding-top: 8px;
+  box-sizing: content-box;
+  display: flex;
+  align-items: flex-end;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.fp-mini-rail[aria-disabled="true"] {
+  cursor: default;
+}
+
+.fp-mini-rail-track {
+  width: 100%;
+  height: 3px;
+  background: var(--fp-mini-rail-track);
+  overflow: hidden;
+  transition: height 110ms ease;
+}
+
+.fp-mini-rail:hover:not([aria-disabled="true"]) .fp-mini-rail-track {
+  height: 4.5px;
+}
+
+.fp-mini-rail-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--fp-mini-rail-fill);
+  pointer-events: none;
 }
 `;
 }
