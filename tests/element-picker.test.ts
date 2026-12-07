@@ -57,6 +57,9 @@ describe('ElementPicker', () => {
     const host = document.getElementById('floatpane-element-picker-host');
     const highlight = host?.shadowRoot?.querySelector<HTMLElement>('.fp-highlight');
     expect(highlight?.dataset.iframe).toBe('true');
+    expect(host?.shadowRoot?.querySelector('.fp-hud')).toBeNull();
+    expect(host?.shadowRoot?.querySelector('.fp-inline-bar')).not.toBeNull();
+    expect(host?.shadowRoot?.querySelector('.fp-tag-warn')?.textContent).toContain('iframe');
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     const result = await promise;
