@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import {
+  getSavedWindowSize,
+  getSettings,
+  resetSiteOverride,
+  saveSettings,
+  saveWindowSize,
+  updateSiteOverride,
+} from '../src/shared/storage';
+import { DEFAULT_SETTINGS, resolveSiteConfig } from '../src/types/settings';
+
+describe('storage', () => {
+  it('returns defaults initially and persists partial updates cleanly', async () => {
+    const initial = await getSettings();
+    expect(initial).toEqual(DEFAULT_SETTINGS);
+
+    const updated = await saveSettings({
+      seekSeconds: 15,
+      autoPiP: false,
+      enabledAdapters: {
+        ...DEFAULT_SETTINGS.enabledAdapters,
+        ott: false,
+      },
+    });
+
+    expect(updated.seekSeconds).toBe(15);
+    expect(updated.autoPiP).toBe(false);
+    expect(updated.enabledAdapters.ott).toBe(false);
+    expect(updated.enabledAdapters.youtube).toBe(true);
+  });
+
+  it('stores, resolves, and resets per-site overrides', async () => {
+    await updateSiteOverride('www.netflix.com', { drmSafeMode: true, preferredMode: 'video' });
+    const settings = await getSettings();
+    const resolved = resolveSiteConfig(settings, 'www.netflix.com');
+    expect(resolved.drmSafeMode).toBe(true);
+    expect(resolved.preferredMode).toBe('video');
+
+    const afterReset = await resetSiteOverride('www.netflix.com');
+    expect(afterReset.siteOverrides['www.netflix.com']).toBeUndefined();
+  });
+
+  it('clamps and remembers PiP window sizes', async () => {
+    await saveWindowSize('youtube:reparent-video', { width: 520.6, height: 80 });
+    const size = await getSavedWindowSize('youtube:reparent-video');
+    expect(size).toEqual({ width: 521, height: 140 });
+  });
+});
