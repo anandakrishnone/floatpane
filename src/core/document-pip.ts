@@ -3,10 +3,19 @@ import type { FloatPaneSettings, WindowSize } from '../types/settings';
 import { syncDocumentStyles } from '../shared/dom';
 import { getSavedWindowSize, saveWindowSize } from '../shared/storage';
 import { clampRate, formatTime, nextSpeedPreset } from '../shared/time';
+import { createPiPIcon, type PiPIconName } from './pip-icons';
 import { getDocumentPiPBaseStyles, HOST_PLACEHOLDER_STYLES } from './pip-styles';
 
 interface ReparentHandle {
   restore: () => void;
+}
+
+interface ChapterSegment {
+  title: string;
+  start: number;
+  end: number;
+  el: HTMLDivElement;
+  fillEl: HTMLDivElement;
 }
 
 export interface DocumentPiPOpenOptions {
@@ -24,10 +33,62 @@ function getDefaultWindowSize(session: AdapterSession): WindowSize {
       return { width: 340, height: 185 };
     case 'reparent-element':
       return { width: 460, height: 540 };
+    default: {
+      const video = session.video;
+      let width = 480;
+      let height = 270;
+
+      if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+        const ratio = Math.max(0.5, Math.min(2.4, video.videoWidth / video.videoHeight));
+        width = ratio < 1 ? 320 : 480;
+        height = Math.max(180, Math.min(560, Math.round(width / ratio)));
+      }
+
+      if (session.sidePanel?.defaultOpen) {
+        width += session.sidePanel.width ?? 280;
+      }
+
+      return { width, height };
+    }
+  }
+}
+
+function setButtonIcon(doc: Document, btn: HTMLButtonElement, icon: PiPIconName, label?: string): void {
+  btn.textContent = '';
+  btn.appendChild(createPiPIcon(doc, icon, 14));
+  if (label) {
+    const span = doc.createElement('span');
+    span.textContent = label;
+    btn.appendChild(span);
+  }
+}
+
+function resolveActionIcon(action: PiPAction): { icon?: PiPIconName; showLabel: boolean; pill?: boolean } {
+  switch (action.id) {
+    case 'skip-ad':
+    case 'skip-intro':
+    case 'next-episode':
+      return { showLabel: true, pill: true };
+    case 'captions':
+      return { icon: 'cc', showLabel: false };
+    case 'prev':
+      return { icon: 'prev', showLabel: false };
+    case 'next':
+      return { icon: 'next', showLabel: false };
+    case 'mic':
+      return { icon: action.danger ? 'micOff' : 'mic', showLabel: false };
+    case 'camera':
+      return { icon: action.active === false ? 'camOff' : 'cam', showLabel: false };
+    case 'hand':
+      return { icon: 'hand', showLabel: false };
+    case 'leave':
+      return { icon: 'leave', showLabel: false };
+    case 'clip':
+      return { icon: 'clip', showLabel: false };
+    case 'play-pause':
+      return { icon: action.icon === '▶' ? 'play' : 'pause', showLabel: false };
     default:
-      return session.sidePanel?.defaultOpen
-        ? { width: 760, height: 340 }
-        : { width: 480, height: 290 };
+      return { showLabel: true };
   }
 }
 
@@ -202,8 +263,8 @@ export class DocumentPiPEngine {
     const labelEl = this.hostDoc.createElement('strong');
     labelEl.textContent = placeholderText;
     const subEl = this.hostDoc.createElement('span');
-    subEl.style.fontSize = '12px';
-    subEl.style.opacity = '0.75';
+    subEl.style.fontSize = '11.5px';
+    subEl.style.opacity = '0.72';
     subEl.textContent = 'Click here to return it to this tab';
     placeholder.append(labelEl, subEl);
     placeholder.addEventListener('click', () => this.close());
@@ -247,66 +308,89 @@ export class DocumentPiPEngine {
     const shell = pipDoc.createElement('div');
     shell.className = 'fp-shell';
     shell.dataset.presentation = session.presentation;
+    shell.dataset.controlsVisible = 'false';
+    shell.dataset.idle = 'false';
 
     const main = pipDoc.createElement('div');
     main.className = 'fp-main';
 
-    // Top Header Bar
-    const topbar = pipDoc.createElement('header');
-    topbar.className = 'fp-topbar';
-
-    const titleWrap = pipDoc.createElement('div');
-    titleWrap.className = 'fp-title-wrap';
-
-    const badge = pipDoc.createElement('span');
-    badge.className = 'fp-badge';
-    badge.textContent = session.adapterId;
-
-    const titleEl = pipDoc.createElement('span');
-    titleEl.className = 'fp-title';
-    titleEl.textContent = session.title;
-    titleWrap.append(badge, titleEl);
-
-    const topActions = pipDoc.createElement('div');
-    topActions.className = 'fp-top-actions';
-
     let sidePanelEl: HTMLElement | null = null;
-    let sidePanelToggleBtn: HTMLButtonElement | null = null;
     let sidePanelHandle: ReparentHandle | null = null;
+    const sidePanelToggleBtns: HTMLButtonElement[] = [];
 
-    if (session.sidePanel) {
-      sidePanelToggleBtn = pipDoc.createElement('button');
-      sidePanelToggleBtn.type = 'button';
-      sidePanelToggleBtn.className = 'fp-btn';
-      sidePanelToggleBtn.textContent = session.sidePanel.label;
-      sidePanelToggleBtn.dataset.active = String(Boolean(session.sidePanel.defaultOpen));
-      topActions.appendChild(sidePanelToggleBtn);
+    const syncSidePanelToggleState = (open: boolean) => {
+      for (const btn of sidePanelToggleBtns) {
+        btn.dataset.active = String(open);
+        btn.setAttribute('aria-pressed', String(open));
+      }
+    };
+
+    const toggleSidePanel = () => {
+      if (!session.sidePanel || !sidePanelEl) return;
+      if (sidePanelEl.hidden) {
+        if (!sidePanelHandle) {
+          const panelBody = sidePanelEl.querySelector<HTMLElement>('.fp-side-panel-body');
+          if (panelBody) {
+            sidePanelHandle = this.reparentNode(
+              session.sidePanel.element,
+              panelBody,
+              `${session.sidePanel.label} floating in FloatPane`,
+            );
+            this.cleanupFns.push(() => {
+              sidePanelHandle?.restore();
+              sidePanelHandle = null;
+            });
+          }
+        }
+        sidePanelEl.hidden = false;
+        syncSidePanelToggleState(true);
+      } else {
+        sidePanelHandle?.restore();
+        sidePanelHandle = null;
+        sidePanelEl.hidden = true;
+        syncSidePanelToggleState(false);
+      }
+    };
+
+    // Slim topbar ONLY for reparent-element (picked DOM widgets) — ZERO topbar on video sessions!
+    if (session.presentation === 'reparent-element') {
+      const topbar = pipDoc.createElement('header');
+      topbar.className = 'fp-topbar';
+
+      const titleWrap = pipDoc.createElement('div');
+      titleWrap.className = 'fp-title-wrap';
+      const titleEl = pipDoc.createElement('span');
+      titleEl.className = 'fp-title';
+      titleEl.textContent = session.title;
+      titleWrap.appendChild(titleEl);
+
+      const topActions = pipDoc.createElement('div');
+      topActions.className = 'fp-top-actions';
+
+      if (session.sidePanel) {
+        const chatTopBtn = pipDoc.createElement('button');
+        chatTopBtn.type = 'button';
+        chatTopBtn.className = 'fp-btn';
+        chatTopBtn.title = session.sidePanel.label;
+        setButtonIcon(pipDoc, chatTopBtn, 'chat');
+        chatTopBtn.addEventListener('click', toggleSidePanel);
+        sidePanelToggleBtns.push(chatTopBtn);
+        topActions.appendChild(chatTopBtn);
+      }
+
+      const returnBtn = pipDoc.createElement('button');
+      returnBtn.type = 'button';
+      returnBtn.className = 'fp-btn';
+      returnBtn.title = 'Return to tab (Esc)';
+      setButtonIcon(pipDoc, returnBtn, 'return');
+      returnBtn.addEventListener('click', () => this.close());
+      topActions.appendChild(returnBtn);
+
+      topbar.append(titleWrap, topActions);
+      main.appendChild(topbar);
     }
 
-    if (session.drmProtected && onSwitchToVideoPiP) {
-      const drmBtn = pipDoc.createElement('button');
-      drmBtn.type = 'button';
-      drmBtn.className = 'fp-btn';
-      drmBtn.title = 'Switch to browser-native Video PiP if DRM blanks frames';
-      drmBtn.textContent = 'DRM Safe';
-      drmBtn.addEventListener('click', () => {
-        this.close();
-        onSwitchToVideoPiP();
-      });
-      topActions.appendChild(drmBtn);
-    }
-
-    const returnBtn = pipDoc.createElement('button');
-    returnBtn.type = 'button';
-    returnBtn.className = 'fp-btn';
-    returnBtn.title = 'Return to tab (Esc)';
-    returnBtn.textContent = 'Return';
-    returnBtn.addEventListener('click', () => this.close());
-    topActions.appendChild(returnBtn);
-
-    topbar.append(titleWrap, topActions);
-
-    // Stage for target element / video
+    // Edge-to-edge stage for target element / video
     const stage = pipDoc.createElement('div');
     stage.className = 'fp-stage';
 
@@ -320,9 +404,16 @@ export class DocumentPiPEngine {
       this.cleanupFns.push(() => handle.restore());
     }
 
-    main.append(topbar, stage);
+    // Single-click video stage to play/pause
+    if (session.presentation === 'reparent-video' && (session.video || session.togglePlay)) {
+      stage.addEventListener('click', () => {
+        this.performTogglePlay(session);
+      });
+    }
 
-    // Live Caption Overlay (for OTT / YouTube / sites with DOM subtitle observers)
+    main.appendChild(stage);
+
+    // Live Caption Overlay (glides above hover controls smoothly)
     if (session.captionObserver) {
       const captionWrap = pipDoc.createElement('div');
       captionWrap.className = 'fp-captions';
@@ -347,19 +438,88 @@ export class DocumentPiPEngine {
       main.appendChild(captionWrap);
     }
 
-    // Floating Control Dock (for video/meeting/livestream sessions or whenever actions exist)
+    // D · Pure Edge + Chapter Scrubber hover dock
     const hasCustomActions = Boolean(session.actions && session.actions().length > 0);
     const showDock =
       session.presentation === 'reparent-video' || Boolean(session.video) || hasCustomActions;
 
+    let dockEl: HTMLElement | null = null;
     if (showDock) {
-      const dock = this.buildControlDock(pipDoc, pipWin, session, settings);
-      main.appendChild(dock);
+      dockEl = this.buildControlDock(
+        pipDoc,
+        pipWin,
+        session,
+        settings,
+        onSwitchToVideoPiP,
+        session.sidePanel ? toggleSidePanel : undefined,
+        sidePanelToggleBtns,
+      );
+      main.appendChild(dockEl);
+    }
+
+    // Pure idle + hover reveal with 2.2s inactivity auto-hide (never hides while pointer rests on dock)
+    if (showDock && session.presentation === 'reparent-video') {
+      let idleTimer: number | null = null;
+      let overDock = false;
+
+      const clearIdleTimer = () => {
+        if (idleTimer !== null) {
+          this.hostWin.clearTimeout(idleTimer);
+          idleTimer = null;
+        }
+      };
+
+      const scheduleAutoHide = () => {
+        clearIdleTimer();
+        if (overDock) return;
+        idleTimer = this.hostWin.setTimeout(() => {
+          idleTimer = null;
+          shell.dataset.controlsVisible = 'false';
+          shell.dataset.idle = 'true';
+        }, 2200);
+      };
+
+      const showControls = () => {
+        shell.dataset.controlsVisible = 'true';
+        shell.dataset.idle = 'false';
+        scheduleAutoHide();
+      };
+
+      const hideControls = () => {
+        clearIdleTimer();
+        overDock = false;
+        shell.dataset.controlsVisible = 'false';
+        shell.dataset.idle = 'false';
+      };
+
+      main.addEventListener('pointerenter', showControls);
+      main.addEventListener('pointermove', showControls);
+      main.addEventListener('pointerleave', hideControls);
+
+      if (dockEl) {
+        dockEl.addEventListener('pointerenter', () => {
+          overDock = true;
+          clearIdleTimer();
+          shell.dataset.controlsVisible = 'true';
+          shell.dataset.idle = 'false';
+        });
+        dockEl.addEventListener('pointerleave', () => {
+          overDock = false;
+          scheduleAutoHide();
+        });
+      }
+
+      this.cleanupFns.push(() => {
+        clearIdleTimer();
+        main.removeEventListener('pointerenter', showControls);
+        main.removeEventListener('pointermove', showControls);
+        main.removeEventListener('pointerleave', hideControls);
+      });
     }
 
     shell.appendChild(main);
 
-    // Optional collapsible Side Panel (e.g. Twitch / YouTube Live Chat)
+    // Optional collapsible Side Panel (Twitch / YouTube Live Chat)
     if (session.sidePanel) {
       const spec = session.sidePanel;
       sidePanelEl = pipDoc.createElement('aside');
@@ -376,50 +536,19 @@ export class DocumentPiPEngine {
 
       const panelBody = pipDoc.createElement('div');
       panelBody.className = 'fp-side-panel-body';
-
       sidePanelEl.append(panelHeader, panelBody);
-
-      const mountSidePanel = () => {
-        if (!sidePanelHandle) {
-          sidePanelHandle = this.reparentNode(
-            spec.element,
-            panelBody,
-            `${spec.label} floating in FloatPane`,
-          );
-          this.cleanupFns.push(() => {
-            sidePanelHandle?.restore();
-            sidePanelHandle = null;
-          });
-        }
-        if (sidePanelEl) sidePanelEl.hidden = false;
-        if (sidePanelToggleBtn) sidePanelToggleBtn.dataset.active = 'true';
-      };
-
-      const unmountSidePanel = () => {
-        sidePanelHandle?.restore();
-        sidePanelHandle = null;
-        if (sidePanelEl) sidePanelEl.hidden = true;
-        if (sidePanelToggleBtn) sidePanelToggleBtn.dataset.active = 'false';
-      };
+      sidePanelEl.hidden = true;
 
       if (spec.defaultOpen) {
-        mountSidePanel();
+        toggleSidePanel();
       } else {
-        sidePanelEl.hidden = true;
+        syncSidePanelToggleState(false);
       }
-
-      sidePanelToggleBtn?.addEventListener('click', () => {
-        if (sidePanelEl?.hidden) {
-          mountSidePanel();
-        } else {
-          unmountSidePanel();
-        }
-      });
 
       shell.appendChild(sidePanelEl);
     }
 
-    // Keyboard ergonomics inside Document PiP
+    // Keyboard shortcuts inside Document PiP
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const isTyping =
@@ -464,46 +593,173 @@ export class DocumentPiPEngine {
     pipWin: Window,
     session: AdapterSession,
     settings: FloatPaneSettings,
+    onSwitchToVideoPiP?: () => void,
+    onToggleSidePanel?: () => void,
+    sidePanelToggleBtns?: HTMLButtonElement[],
   ): HTMLElement {
     const dock = pipDoc.createElement('div');
     dock.className = 'fp-dock';
+    dock.addEventListener('click', (e) => e.stopPropagation());
+
     const video = session.video ?? null;
 
-    // Progress scrubber row (when video has finite duration)
+    // 1. Subtle chapter title + monospace timecode row + segmented chapter scrubber
+    let chapterLabelEl: HTMLSpanElement | null = null;
     let timeEl: HTMLSpanElement | null = null;
-    let rangeEl: HTMLInputElement | null = null;
+    let scrubberEl: HTMLDivElement | null = null;
+    let segments: ChapterSegment[] = [];
+    let lastSegmentSignature = '';
+    let hoveredChapterText: string | null = null;
+
+    const seekToSeconds = (sec: number) => {
+      if (!Number.isFinite(sec)) return;
+      const clamped = Math.max(0, video && Number.isFinite(video.duration) && video.duration > 0 ? Math.min(sec, video.duration) : sec);
+      if (session.seekTo) {
+        session.seekTo(clamped);
+      } else if (video) {
+        video.currentTime = clamped;
+      }
+    };
+
+    const rebuildSegments = (chapters: ChapterItem[], duration: number) => {
+      if (!scrubberEl) return;
+      const finiteDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
+      const sig = `${Math.round(finiteDur)}|${chapters.map((c) => `${c.startSeconds}:${c.title}`).join(';')}`;
+      if (sig === lastSegmentSignature && segments.length > 0) return;
+      lastSegmentSignature = sig;
+
+      scrubberEl.textContent = '';
+      segments = [];
+
+      if (chapters.length > 0) {
+        const sorted = [...chapters].sort((a, b) => a.startSeconds - b.startSeconds);
+        const normalized: ChapterItem[] =
+          sorted[0] && sorted[0].startSeconds > 2
+            ? [{ title: session.title, startSeconds: 0 }, ...sorted]
+            : sorted;
+
+        const maxEnd = finiteDur > 0 ? finiteDur : (normalized[normalized.length - 1]?.startSeconds ?? 0) + 60;
+
+        for (let i = 0; i < normalized.length; i += 1) {
+          const ch = normalized[i]!;
+          const next = normalized[i + 1];
+          const start = ch.startSeconds;
+          const end = next ? Math.max(start + 1, next.startSeconds) : Math.max(start + 1, maxEnd);
+          const span = Math.max(1, end - start);
+
+          const segEl = pipDoc.createElement('div');
+          segEl.className = 'fp-chapter-seg';
+          segEl.style.flexGrow = String(span);
+          segEl.style.flexBasis = '0';
+          segEl.dataset.chapterStart = String(start);
+          segEl.dataset.chapterTitle = ch.title;
+          segEl.title = `${formatTime(start)} · ${ch.title}`;
+
+          const fillEl = pipDoc.createElement('div');
+          fillEl.className = 'fp-chapter-fill';
+          segEl.appendChild(fillEl);
+
+          segEl.addEventListener('pointerenter', () => {
+            hoveredChapterText = `${formatTime(start)} · ${ch.title}`;
+            if (chapterLabelEl) chapterLabelEl.textContent = hoveredChapterText;
+          });
+          segEl.addEventListener('pointerleave', () => {
+            hoveredChapterText = null;
+          });
+          segEl.addEventListener('click', (ev) => {
+            const rect = scrubberEl?.getBoundingClientRect();
+            if (!rect || rect.width <= 0 || finiteDur <= 0) {
+              ev.stopPropagation();
+              seekToSeconds(start);
+            }
+          });
+
+          scrubberEl.appendChild(segEl);
+          segments.push({ title: ch.title, start, end, el: segEl, fillEl });
+        }
+      } else {
+        const segEl = pipDoc.createElement('div');
+        segEl.className = 'fp-chapter-seg';
+        segEl.style.flex = '1 1 auto';
+        const fillEl = pipDoc.createElement('div');
+        fillEl.className = 'fp-chapter-fill';
+        segEl.appendChild(fillEl);
+        scrubberEl.appendChild(segEl);
+        segments.push({
+          title: '',
+          start: 0,
+          end: finiteDur > 0 ? finiteDur : 100,
+          el: segEl,
+          fillEl,
+        });
+      }
+    };
 
     if (video) {
-      const progressRow = pipDoc.createElement('div');
-      progressRow.className = 'fp-progress-row';
+      const metaRow = pipDoc.createElement('div');
+      metaRow.className = 'fp-meta-row';
+
+      chapterLabelEl = pipDoc.createElement('span');
+      chapterLabelEl.className = 'fp-chapter-label';
+      chapterLabelEl.textContent = '';
 
       timeEl = pipDoc.createElement('span');
       timeEl.className = 'fp-time';
       timeEl.textContent = '0:00 / 0:00';
 
-      rangeEl = pipDoc.createElement('input');
-      rangeEl.type = 'range';
-      rangeEl.className = 'fp-range';
-      rangeEl.min = '0';
-      rangeEl.max = '100';
-      rangeEl.step = '0.5';
-      rangeEl.value = '0';
-      rangeEl.setAttribute('aria-label', 'Seek timeline');
+      metaRow.append(chapterLabelEl, timeEl);
+      dock.appendChild(metaRow);
 
-      rangeEl.addEventListener('input', () => {
-        if (!rangeEl) return;
-        const targetTime = Number(rangeEl.value);
-        if (session.seekTo) {
-          session.seekTo(targetTime);
-        } else if (Number.isFinite(targetTime)) {
-          video.currentTime = targetTime;
+      scrubberEl = pipDoc.createElement('div');
+      scrubberEl.className = 'fp-scrubber';
+      scrubberEl.setAttribute('role', 'slider');
+      scrubberEl.setAttribute('aria-label', 'Seek timeline');
+      scrubberEl.setAttribute('aria-valuemin', '0');
+
+      let dragging = false;
+      const seekFromClientX = (clientX: number) => {
+        if (!scrubberEl || !Number.isFinite(video.duration) || video.duration <= 0) return;
+        const rect = scrubberEl.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        seekToSeconds(pct * video.duration);
+      };
+
+      scrubberEl.addEventListener('pointerdown', (ev) => {
+        if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+        const rect = scrubberEl?.getBoundingClientRect();
+        if (!rect || rect.width <= 0) return;
+        dragging = true;
+        try {
+          scrubberEl?.setPointerCapture(ev.pointerId);
+        } catch {
+          // Ignore pointer capture error in synthetic environments
+        }
+        seekFromClientX(ev.clientX);
+      });
+
+      scrubberEl.addEventListener('pointermove', (ev) => {
+        if (dragging) {
+          seekFromClientX(ev.clientX);
         }
       });
 
-      progressRow.append(rangeEl, timeEl);
-      dock.appendChild(progressRow);
+      const endDrag = (ev: PointerEvent) => {
+        if (!dragging) return;
+        dragging = false;
+        try {
+          scrubberEl?.releasePointerCapture(ev.pointerId);
+        } catch {
+          // Ignore
+        }
+      };
+      scrubberEl.addEventListener('pointerup', endDrag);
+      scrubberEl.addEventListener('pointercancel', endDrag);
+
+      dock.appendChild(scrubberEl);
     }
 
+    // 2. Bottom Controls Row (Crisp 1.5px SVG icons)
     const controlsRow = pipDoc.createElement('div');
     controlsRow.className = 'fp-controls-row';
 
@@ -518,35 +774,81 @@ export class DocumentPiPEngine {
     let muteBtn: HTMLButtonElement | null = null;
 
     if (video || session.togglePlay) {
-      const backBtn = pipDoc.createElement('button');
-      backBtn.type = 'button';
-      backBtn.className = 'fp-btn';
-      backBtn.title = `Back ${settings.seekSeconds}s`;
-      backBtn.textContent = `-${settings.seekSeconds}s`;
-      backBtn.addEventListener('click', () => this.performSeek(session, -settings.seekSeconds));
-
       playBtn = pipDoc.createElement('button');
       playBtn.type = 'button';
       playBtn.className = 'fp-btn';
-      playBtn.textContent = video && !video.paused ? 'Pause' : 'Play';
+      playBtn.setAttribute('aria-label', video && !video.paused ? 'Pause' : 'Play');
+      playBtn.title = 'Play / Pause (Space)';
+      setButtonIcon(pipDoc, playBtn, video && !video.paused ? 'pause' : 'play');
       playBtn.addEventListener('click', () => this.performTogglePlay(session));
+
+      const backBtn = pipDoc.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'fp-btn';
+      backBtn.setAttribute('aria-label', `Back ${settings.seekSeconds}s`);
+      backBtn.title = `Back ${settings.seekSeconds}s (←)`;
+      setButtonIcon(pipDoc, backBtn, 'back10');
+      backBtn.addEventListener('click', () => this.performSeek(session, -settings.seekSeconds));
 
       const fwdBtn = pipDoc.createElement('button');
       fwdBtn.type = 'button';
       fwdBtn.className = 'fp-btn';
-      fwdBtn.title = `Forward ${settings.seekSeconds}s`;
-      fwdBtn.textContent = `+${settings.seekSeconds}s`;
+      fwdBtn.setAttribute('aria-label', `Forward ${settings.seekSeconds}s`);
+      fwdBtn.title = `Forward ${settings.seekSeconds}s (→)`;
+      setButtonIcon(pipDoc, fwdBtn, 'fwd10');
       fwdBtn.addEventListener('click', () => this.performSeek(session, settings.seekSeconds));
 
-      leftGroup.append(backBtn, playBtn, fwdBtn);
+      leftGroup.append(playBtn, backBtn, fwdBtn);
     }
+
+    if (video) {
+      muteBtn = pipDoc.createElement('button');
+      muteBtn.type = 'button';
+      muteBtn.className = 'fp-btn';
+      muteBtn.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute');
+      muteBtn.title = 'Mute / Unmute (M)';
+      setButtonIcon(pipDoc, muteBtn, video.muted ? 'muted' : 'volume');
+      muteBtn.addEventListener('click', () => {
+        this.performToggleMute(session);
+        if (muteBtn) {
+          setButtonIcon(pipDoc, muteBtn, video.muted ? 'muted' : 'volume');
+          muteBtn.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute');
+        }
+      });
+      leftGroup.appendChild(muteBtn);
+    }
+
+    // Adapter-specific action buttons (diffed so hover/focus never flickers)
+    const actionsHost = pipDoc.createElement('div');
+    actionsHost.className = 'fp-controls-group';
+    rightGroup.appendChild(actionsHost);
+
+    let lastActionsSignature = '';
+    const renderAdapterActions = () => {
+      if (!session.actions) return;
+      const actions = session.actions();
+      const sig = actions
+        .map((a) => `${a.id}|${a.label}|${Boolean(a.active)}|${Boolean(a.danger)}|${Boolean(a.disabled)}`)
+        .join(';;');
+      if (sig === lastActionsSignature) return;
+      lastActionsSignature = sig;
+
+      actionsHost.textContent = '';
+      for (const action of actions) {
+        actionsHost.appendChild(this.createActionButton(pipDoc, action, () => {
+          lastActionsSignature = '';
+          renderAdapterActions();
+        }));
+      }
+    };
+    renderAdapterActions();
 
     if (video) {
       speedBtn = pipDoc.createElement('button');
       speedBtn.type = 'button';
-      speedBtn.className = 'fp-btn';
+      speedBtn.className = 'fp-btn fp-btn-mono';
       speedBtn.title = 'Cycle playback speed';
-      speedBtn.textContent = `${video.playbackRate || 1}x`;
+      speedBtn.textContent = `${video.playbackRate || 1}×`;
       speedBtn.addEventListener('click', () => {
         const next = clampRate(nextSpeedPreset(video.playbackRate || 1, settings.speedPresets));
         if (session.setPlaybackRate) {
@@ -554,98 +856,104 @@ export class DocumentPiPEngine {
         } else {
           video.playbackRate = next;
         }
-        if (speedBtn) speedBtn.textContent = `${next}x`;
+        if (speedBtn) speedBtn.textContent = `${next}×`;
       });
-
-      muteBtn = pipDoc.createElement('button');
-      muteBtn.type = 'button';
-      muteBtn.className = 'fp-btn';
-      muteBtn.title = 'Toggle mute (M)';
-      muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
-      muteBtn.addEventListener('click', () => {
-        this.performToggleMute(session);
-        if (muteBtn) muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
-      });
-
-      leftGroup.append(speedBtn, muteBtn);
+      rightGroup.appendChild(speedBtn);
     }
 
-    // Chapters dropdown (e.g. YouTube)
-    const chapters: ChapterItem[] = session.chapters ? session.chapters() : [];
-    let chapterSelect: HTMLSelectElement | null = null;
-    if (chapters.length > 0) {
-      chapterSelect = pipDoc.createElement('select');
-      chapterSelect.className = 'fp-select';
-      chapterSelect.setAttribute('aria-label', 'Jump to chapter');
-      for (const chapter of chapters) {
-        const opt = pipDoc.createElement('option');
-        opt.value = String(chapter.startSeconds);
-        opt.textContent = `${formatTime(chapter.startSeconds)} · ${chapter.title}`;
-        chapterSelect.appendChild(opt);
-      }
-      chapterSelect.addEventListener('change', () => {
-        if (!chapterSelect) return;
-        const sec = Number(chapterSelect.value);
-        if (session.seekTo) {
-          session.seekTo(sec);
-        } else if (video) {
-          video.currentTime = sec;
-        }
-      });
-      rightGroup.appendChild(chapterSelect);
+    if (onToggleSidePanel && session.sidePanel) {
+      const chatBtn = pipDoc.createElement('button');
+      chatBtn.type = 'button';
+      chatBtn.className = 'fp-btn';
+      chatBtn.title = `Toggle ${session.sidePanel.label}`;
+      chatBtn.setAttribute('aria-label', session.sidePanel.label);
+      setButtonIcon(pipDoc, chatBtn, 'chat');
+      chatBtn.addEventListener('click', onToggleSidePanel);
+      sidePanelToggleBtns?.push(chatBtn);
+      rightGroup.appendChild(chatBtn);
     }
 
-    // Adapter-specific action buttons (live refreshed)
-    const actionsHost = pipDoc.createElement('div');
-    actionsHost.className = 'fp-controls-group';
-    rightGroup.appendChild(actionsHost);
-
-    const renderAdapterActions = () => {
-      if (!session.actions) return;
-      const actions = session.actions();
-      actionsHost.textContent = '';
-      for (const action of actions) {
-        actionsHost.appendChild(this.createActionButton(pipDoc, action, renderAdapterActions));
-      }
-    };
-
-    renderAdapterActions();
+    // 1-click Frameless / DRM-Safe Native Video PiP switch
+    if (video && onSwitchToVideoPiP) {
+      const framelessBtn = pipDoc.createElement('button');
+      framelessBtn.type = 'button';
+      framelessBtn.className = 'fp-btn';
+      framelessBtn.dataset.action = 'frameless';
+      framelessBtn.setAttribute('aria-label', session.drmProtected ? 'DRM Safe Frameless PiP' : 'Frameless Native PiP');
+      framelessBtn.title = session.drmProtected
+        ? 'Switch to Frameless Video PiP (DRM Safe)'
+        : 'Switch to 0px-bar Frameless Native PiP';
+      setButtonIcon(pipDoc, framelessBtn, 'frameless');
+      framelessBtn.addEventListener('click', () => {
+        this.close();
+        onSwitchToVideoPiP();
+      });
+      rightGroup.appendChild(framelessBtn);
+    }
 
     controlsRow.append(leftGroup, rightGroup);
     dock.appendChild(controlsRow);
 
-    // Sync UI state from video & adapter actions
+    // Sync UI state smoothly from video, chapters & adapter actions
+    let lastPlayState: boolean | null = null;
+    let lastMuteState: boolean | null = null;
+
     const syncState = () => {
       if (video) {
-        if (playBtn) playBtn.textContent = video.paused ? 'Play' : 'Pause';
-        if (speedBtn) speedBtn.textContent = `${clampRate(video.playbackRate || 1)}x`;
-        if (muteBtn) muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
+        const isPaused = video.paused;
+        if (playBtn && lastPlayState !== isPaused) {
+          lastPlayState = isPaused;
+          setButtonIcon(pipDoc, playBtn, isPaused ? 'play' : 'pause');
+          playBtn.setAttribute('aria-label', isPaused ? 'Play' : 'Pause');
+        }
+
+        const isMuted = video.muted;
+        if (muteBtn && lastMuteState !== isMuted) {
+          lastMuteState = isMuted;
+          setButtonIcon(pipDoc, muteBtn, isMuted ? 'muted' : 'volume');
+          muteBtn.setAttribute('aria-label', isMuted ? 'Unmute' : 'Mute');
+        }
+
+        if (speedBtn) {
+          speedBtn.textContent = `${clampRate(video.playbackRate || 1)}×`;
+        }
 
         const dur = video.duration;
         const cur = video.currentTime;
-        if (rangeEl && timeEl) {
-          if (Number.isFinite(dur) && dur > 0) {
-            rangeEl.max = String(dur);
-            rangeEl.value = String(Math.min(cur, dur));
-            rangeEl.disabled = false;
-            timeEl.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
-          } else {
-            rangeEl.disabled = true;
-            timeEl.textContent = 'LIVE';
-          }
-        }
+        const chapters = session.chapters ? session.chapters() : [];
+        rebuildSegments(chapters, dur);
 
-        if (chapterSelect && chapters.length > 0) {
-          let activeIdx = 0;
-          for (let i = 0; i < chapters.length; i += 1) {
-            const ch = chapters[i];
-            if (ch && cur >= ch.startSeconds) {
-              activeIdx = i;
+        if (scrubberEl && timeEl) {
+          if (Number.isFinite(dur) && dur > 0) {
+            scrubberEl.setAttribute('aria-disabled', 'false');
+            scrubberEl.setAttribute('aria-valuemax', String(Math.round(dur)));
+            scrubberEl.setAttribute('aria-valuenow', String(Math.round(cur)));
+            timeEl.dataset.live = 'false';
+            timeEl.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+
+            let activeChapterTitle = '';
+            for (const seg of segments) {
+              const span = Math.max(0.01, seg.end - seg.start);
+              const ratio = Math.max(0, Math.min(1, (cur - seg.start) / span));
+              seg.fillEl.style.width = `${(ratio * 100).toFixed(2)}%`;
+              if (cur >= seg.start) {
+                activeChapterTitle = seg.title;
+              }
             }
-          }
-          const activeChapter = chapters[activeIdx];
-          if (activeChapter) {
-            chapterSelect.value = String(activeChapter.startSeconds);
+
+            if (chapterLabelEl && !hoveredChapterText) {
+              chapterLabelEl.textContent = activeChapterTitle;
+            }
+          } else {
+            scrubberEl.setAttribute('aria-disabled', 'true');
+            timeEl.dataset.live = 'true';
+            timeEl.textContent = 'LIVE';
+            for (const seg of segments) {
+              seg.fillEl.style.width = '100%';
+            }
+            if (chapterLabelEl && !hoveredChapterText) {
+              chapterLabelEl.textContent = '';
+            }
           }
         }
       }
@@ -654,11 +962,11 @@ export class DocumentPiPEngine {
 
     syncState();
 
-    const intervalId = pipWin.setInterval(syncState, 600);
+    const intervalId = pipWin.setInterval(syncState, 500);
     this.cleanupFns.push(() => pipWin.clearInterval(intervalId));
 
     if (video) {
-      const events = ['play', 'pause', 'ratechange', 'volumechange', 'timeupdate'] as const;
+      const events = ['play', 'pause', 'ratechange', 'volumechange', 'timeupdate', 'loadedmetadata'] as const;
       for (const ev of events) {
         video.addEventListener(ev, syncState);
       }
@@ -686,7 +994,8 @@ export class DocumentPiPEngine {
     const closeBtn = pipDoc.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'fp-btn';
-    closeBtn.textContent = 'Close';
+    closeBtn.title = 'Return to tab';
+    setButtonIcon(pipDoc, closeBtn, 'return');
     closeBtn.addEventListener('click', () => this.close());
     header.append(badge, closeBtn);
 
@@ -788,11 +1097,20 @@ export class DocumentPiPEngine {
   ): HTMLButtonElement {
     const btn = pipDoc.createElement('button');
     btn.type = 'button';
-    btn.className = 'fp-btn';
-    btn.textContent = action.icon ? `${action.icon} ${action.label}`.trim() : action.label;
+    const visual = resolveActionIcon(action);
+    btn.className = visual.pill ? 'fp-btn fp-btn-pill' : 'fp-btn';
+    btn.dataset.actionId = action.id;
     btn.title = action.title ?? action.label;
+    btn.setAttribute('aria-label', action.title ?? (action.label || action.id));
     btn.disabled = Boolean(action.disabled);
-    if (action.active) btn.dataset.active = 'true';
+
+    if (visual.icon) {
+      setButtonIcon(pipDoc, btn, visual.icon, visual.showLabel ? action.label : undefined);
+    } else {
+      btn.textContent = action.label || action.icon || action.id;
+    }
+
+    if (action.active && !visual.pill) btn.dataset.active = 'true';
     if (action.danger) btn.dataset.danger = 'true';
     btn.addEventListener('click', async () => {
       await action.run();
