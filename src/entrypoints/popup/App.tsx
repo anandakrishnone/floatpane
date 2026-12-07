@@ -1,14 +1,147 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { ActionResult, TabStatusResponse } from '../../types/messages';
-import type { PiPMode, SiteOverride } from '../../types/settings';
+import type { SiteOverride } from '../../types/settings';
 import { sendTabMessage } from '../../shared/messaging';
+import { BrandIcon } from './BrandIcon';
 
 interface PopupState {
   loading: boolean;
   tabId: number | null;
+  favIconUrl?: string;
   status: TabStatusResponse | null;
   error: string | null;
   info: string | null;
+}
+
+function isMacOS(): boolean {
+  return typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
+}
+
+function PiPWindowDiagram() {
+  return (
+    <svg width="56" height="40" viewBox="0 0 56 40" fill="none" aria-hidden="true">
+      <rect
+        x="2"
+        y="3"
+        width="42"
+        height="29"
+        rx="6.5"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-opacity="0.32"
+      />
+      <circle cx="8.5" cy="9" r="1.4" fill="currentColor" fill-opacity="0.38" />
+      <circle cx="13.5" cy="9" r="1.4" fill="currentColor" fill-opacity="0.38" />
+      <rect x="25" y="14" width="29" height="22" rx="6" fill="currentColor" />
+      <polygon points="37,20.8 44,25 37,29.2" fill="var(--cutout)" />
+    </svg>
+  );
+}
+
+function ReturnDiagram() {
+  return (
+    <svg width="54" height="38" viewBox="0 0 54 38" fill="none" aria-hidden="true">
+      <rect
+        x="4"
+        y="5"
+        width="44"
+        height="28"
+        rx="6.5"
+        stroke="currentColor"
+        stroke-width="1.9"
+        stroke-opacity="0.45"
+      />
+      <path
+        d="M35 24v-5a4 4 0 0 0-4-4H19"
+        stroke="currentColor"
+        stroke-width="2.2"
+        stroke-linecap="round"
+      />
+      <polyline
+        points="23 11 19 15 23 19"
+        stroke="currentColor"
+        stroke-width="2.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  );
+}
+
+function PickAreaDiagram() {
+  return (
+    <svg width="54" height="40" viewBox="0 0 54 40" fill="none" aria-hidden="true">
+      <rect
+        x="6"
+        y="5"
+        width="40"
+        height="27"
+        rx="6"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-dasharray="4 3.5"
+        stroke-opacity="0.58"
+      />
+      <circle cx="6" cy="5" r="2.2" fill="currentColor" fill-opacity="0.7" />
+      <circle cx="46" cy="5" r="2.2" fill="currentColor" fill-opacity="0.7" />
+      <circle cx="6" cy="32" r="2.2" fill="currentColor" fill-opacity="0.7" />
+      <path d="M29 19.5l12.5 5-5 2.4-2.4 5z" fill="currentColor" />
+    </svg>
+  );
+}
+
+function SettingsIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </svg>
+  );
+}
+
+function ChatIcon() {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.9"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+  );
+}
+
+function FloatPaneLogoMark() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+      <path
+        d="M64 23 H40 C31.2 23 24 30.2 24 39 V80 H76"
+        stroke="currentColor"
+        stroke-width="10"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <circle cx="24" cy="102" r="7" fill="currentColor" />
+      <rect x="56" y="16" width="53" height="44" rx="13" fill="currentColor" />
+      <path d="M77.44 31.19 L89.31 38 L77.44 44.81 Z" fill="var(--bg)" />
+    </svg>
+  );
 }
 
 export default function App() {
@@ -20,6 +153,10 @@ export default function App() {
     info: null,
   });
 
+  const mac = isMacOS();
+  const kbdPop = mac ? '⌥P' : 'Alt+P';
+  const kbdPick = mac ? '⌥⇧P' : 'Alt+Shift+P';
+
   const refreshStatus = async () => {
     try {
       const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
@@ -27,9 +164,10 @@ export default function App() {
         setState({
           loading: false,
           tabId: tab?.id ?? null,
+          favIconUrl: tab?.favIconUrl,
           status: null,
           error: null,
-          info: 'Open any website tab (http/https) to float videos, meetings, music, or widgets.',
+          info: 'Open any webpage to float videos, calls, music, or select any area on screen.',
         });
         return;
       }
@@ -39,6 +177,7 @@ export default function App() {
         setState({
           loading: false,
           tabId: tab.id,
+          favIconUrl: tab.favIconUrl,
           status: null,
           error: null,
           info: 'Reload this tab once so FloatPane can attach cleanly.',
@@ -49,6 +188,7 @@ export default function App() {
       setState({
         loading: false,
         tabId: tab.id,
+        favIconUrl: tab.favIconUrl,
         status: res,
         error: null,
         info: null,
@@ -120,151 +260,123 @@ export default function App() {
     void browser.runtime.openOptionsPage();
   };
 
-  const { status, loading, error, info } = state;
-  const totalVideos = (status?.videoCount ?? 0) + (status?.iframeVideoCount ?? 0);
+  const { status, loading, error, info, favIconUrl } = state;
+  const isFloating = Boolean(status?.pip.active);
+  const canPop = Boolean(status?.canPopMedia);
+  const pickPromoted = Boolean(status && !isFloating && !canPop);
+  const firstPreset = status?.presets.find((p) => p.available) ?? null;
+  const isOtt = Boolean(status && (status.adapter.id === 'ott' || status.pip.drmProtected));
+  const progressPct =
+    status && typeof status.media.progress === 'number'
+      ? Math.round(Math.max(0, Math.min(1, status.media.progress)) * 100)
+      : null;
 
   return (
-    <main class="popup">
-      <header class="header">
-        <div class="brand">
-          <img class="brand-mark" src="/icon/32.png" alt="FloatPane logo" />
-          <div>
-            <div class="brand-title">FloatPane</div>
-            <div class="brand-sub">
-              {status
-                ? status.capabilities.documentPiP
-                  ? 'Document PiP Ready'
-                  : 'Classic Video PiP'
-                : 'Universal PiP'}
+    <main class="fp-popup">
+      <header class="fp-header">
+        <div class="fp-source">
+          <div class={`fp-brand-well ${status?.media.isPlaying ? 'live' : ''}`}>
+            {status ? (
+              <BrandIcon brand={status.media.brand} favIconUrl={favIconUrl} size={17} />
+            ) : (
+              <FloatPaneLogoMark />
+            )}
+          </div>
+          <div class="fp-titles">
+            <div class="fp-title" title={status?.media.title ?? 'FloatPane'}>
+              {status ? status.media.title : 'FloatPane'}
+            </div>
+            <div class="fp-sub">
+              {status ? status.media.subtitle : 'Universal Picture-in-Picture'}
             </div>
           </div>
         </div>
-        <button type="button" class="icon-btn" onClick={openOptions}>
-          Settings
+        <button type="button" class="fp-gear" aria-label="Settings" title="Settings" onClick={openOptions}>
+          <SettingsIcon />
         </button>
       </header>
 
-      {loading && <div class="notice notice-info">Inspecting active tab…</div>}
-      {info && <div class="notice notice-info">{info}</div>}
-      {error && <div class="notice">{error}</div>}
+      {progressPct !== null && (
+        <div class="fp-progress-track" aria-label="Playback progress">
+          <div class="fp-progress-fill" style={{ width: `${progressPct}%` }} />
+        </div>
+      )}
+
+      {loading && <div class="fp-notice">Inspecting tab…</div>}
+      {info && <div class="fp-notice">{info}</div>}
+      {error && <div class="fp-notice error">{error}</div>}
 
       {status && (
         <>
-          <section class="card">
-            <div class="site-row">
-              <span class="site-host" title={status.hostname}>
-                {status.hostname}
+          <section class="fp-well" aria-label="Float actions">
+            <button
+              type="button"
+              class={`fp-tile ${isFloating ? 'floating' : !pickPromoted ? 'primary' : ''}`}
+              disabled={!isFloating && !canPop}
+              onClick={handleTogglePiP}
+            >
+              <span class="fp-diagram">
+                {isFloating ? <ReturnDiagram /> : <PiPWindowDiagram />}
               </span>
-              <span class={`pill ${status.pip.active ? 'pill-live' : ''}`}>
-                {status.pip.active ? `Active · ${status.pip.mode}` : status.adapter.name}
+              <span class="fp-tile-label">
+                {isFloating ? 'Return to Tab' : status.media.ctaLabel}
               </span>
-            </div>
-            <div class="meta-line">
-              {status.adapter.description}
-              {totalVideos > 0
-                ? ` · ${totalVideos} video${totalVideos === 1 ? '' : 's'} detected`
-                : ''}
-            </div>
+              <span class="fp-tile-kbd">{kbdPop}</span>
+            </button>
 
-            <div class="actions-grid">
-              <button
-                type="button"
-                class="btn-primary"
-                data-active={String(status.pip.active)}
-                disabled={!status.pip.active && !status.canPopMedia}
-                onClick={handleTogglePiP}
-              >
-                <span class="btn-label">
-                  {status.pip.active ? 'Return to Tab' : 'Pop Out Now'}
-                </span>
-                <span class="btn-kbd">Alt+P</span>
-              </button>
-
-              <button
-                type="button"
-                class="btn-secondary"
-                disabled={!status.capabilities.documentPiP}
-                onClick={handleStartPicker}
-              >
-                <span class="btn-label">Pick Element</span>
-                <span class="btn-kbd">Alt+Shift+P</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              class={`fp-tile ${pickPromoted ? 'primary' : ''}`}
+              disabled={!status.capabilities.documentPiP}
+              onClick={handleStartPicker}
+            >
+              <span class="fp-diagram">
+                <PickAreaDiagram />
+              </span>
+              <span class="fp-tile-label">Pick Area</span>
+              <span class="fp-tile-kbd">{kbdPick}</span>
+            </button>
           </section>
 
-          {status.presets.length > 0 && (
-            <section class="card">
-              <div class="section-label">Quick Presets</div>
-              <div class="preset-list">
-                {status.presets.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    class="preset-btn"
-                    title={preset.description}
-                    disabled={!preset.available || !status.capabilities.documentPiP}
-                    onClick={() => handlePopPreset(preset.id)}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
+          <section class="fp-dock" aria-label="Quick site options">
+            <button
+              type="button"
+              class={`fp-chip ${status.siteConfig.autoPiP ? 'lit' : ''}`}
+              aria-pressed={status.siteConfig.autoPiP}
+              onClick={() => void handleSiteOverride({ autoPiP: !status.siteConfig.autoPiP })}
+            >
+              <span class={`fp-dot ${status.siteConfig.autoPiP ? 'on' : ''}`} />
+              <span>Auto-PiP</span>
+            </button>
 
-          <section class="card">
-            <div class="section-label">This Site</div>
-
-            <label class="toggle-row">
-              <span>Auto-PiP on tab switch</span>
-              <input
-                type="checkbox"
-                class="switch"
-                checked={status.siteConfig.autoPiP}
-                onChange={(e) =>
-                  handleSiteOverride({ autoPiP: (e.target as HTMLInputElement).checked })
+            {isOtt ? (
+              <button
+                type="button"
+                class={`fp-chip ${status.siteConfig.drmSafeMode ? 'lit' : ''}`}
+                aria-pressed={status.siteConfig.drmSafeMode}
+                title="Switch to native browser Video PiP if DRM blanks frames"
+                onClick={() =>
+                  void handleSiteOverride({ drmSafeMode: !status.siteConfig.drmSafeMode })
                 }
-              />
-            </label>
-
-            <div class="toggle-row">
-              <span>PiP Mode</span>
-              <div class="segmented" role="group" aria-label="PiP mode">
-                {(['auto', 'document', 'video'] as PiPMode[]).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    class="seg-btn"
-                    data-selected={String(status.siteConfig.preferredMode === mode)}
-                    onClick={() => handleSiteOverride({ preferredMode: mode })}
-                  >
-                    {mode === 'auto' ? 'Auto' : mode === 'document' ? 'Doc' : 'Video'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {(status.adapter.id === 'ott' || status.pip.drmProtected) && (
-              <label class="toggle-row">
-                <span>DRM Safe Mode (native video)</span>
-                <input
-                  type="checkbox"
-                  class="switch"
-                  checked={status.siteConfig.drmSafeMode}
-                  onChange={(e) =>
-                    handleSiteOverride({ drmSafeMode: (e.target as HTMLInputElement).checked })
-                  }
-                />
-              </label>
-            )}
+              >
+                <span class={`fp-dot ${status.siteConfig.drmSafeMode ? 'on' : ''}`} />
+                <span>DRM Safe</span>
+              </button>
+            ) : firstPreset ? (
+              <button
+                type="button"
+                class="fp-chip"
+                title={firstPreset.description}
+                disabled={!status.capabilities.documentPiP}
+                onClick={() => void handlePopPreset(firstPreset.id)}
+              >
+                <ChatIcon />
+                <span>{firstPreset.label.replace(/^YouTube\s+/i, '')}</span>
+              </button>
+            ) : null}
           </section>
         </>
       )}
-
-      <footer class="footer">
-        <span>100% Local · Zero Telemetry</span>
-        <span>v0.1.0</span>
-      </footer>
     </main>
   );
 }
