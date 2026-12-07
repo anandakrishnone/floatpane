@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141824"/>
+      <stop offset="100%" stop-color="#0A0C12"/>
+    </linearGradient>
+    <linearGradient id="pane" x1="58" y1="54" x2="108" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#3B82F6"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer squircle frame -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg)" stroke="#2A3348" stroke-width="3"/>
+  <!-- Main page window silhouette -->
+  <rect x="22" y="26" width="66" height="54" rx="12" fill="#1B2234" stroke="#3B4763" stroke-width="3"/>
+  <!-- Window header dots -->
+  <circle cx="34" cy="38" r="3" fill="#4B5B7C"/>
+  <circle cx="44" cy="38" r="3" fill="#4B5B7C"/>
+  <!-- Floating PiP pane popping out -->
+  <rect x="52" y="54" width="54" height="44" rx="12" fill="url(#pane)" stroke="#DBEAFE" stroke-width="2.5"/>
+  <!-- Subtle play/focus glyph inside floating pane -->
+  <path d="M74 68.5L88 76L74 83.5V68.5Z" fill="#0B1120"/>
+</svg>
