@@ -15,6 +15,33 @@ export interface ActivePiPState {
   drmProtected?: boolean;
 }
 
+export type SiteBrandId =
+  | 'youtube'
+  | 'netflix'
+  | 'prime'
+  | 'hotstar'
+  | 'meet'
+  | 'zoom'
+  | 'teams'
+  | 'twitch'
+  | 'kick'
+  | 'spotify'
+  | 'ytmusic'
+  | 'chatgpt'
+  | 'claude'
+  | 'gemini'
+  | 'github'
+  | 'generic';
+
+export interface MediaTelemetry {
+  title: string;
+  subtitle: string;
+  brand: SiteBrandId;
+  isPlaying: boolean;
+  progress: number | null;
+  ctaLabel: string;
+}
+
 export interface TabStatusResponse {
   ok: true;
   hostname: string;
@@ -25,6 +52,7 @@ export interface TabStatusResponse {
     category: AdapterCategory;
     description: string;
   };
+  media: MediaTelemetry;
   capabilities: BrowserCapabilities;
   pip: ActivePiPState;
   pickerActive: boolean;
