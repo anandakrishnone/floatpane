@@ -20,7 +20,10 @@ export type PiPIconName =
   | 'camOff'
   | 'hand'
   | 'leave'
-  | 'clip';
+  | 'clip'
+  | 'heart'
+  | 'heartFilled'
+  | 'musicNote';
 
 interface SvgNodeSpec {
   tag: 'path' | 'rect' | 'circle' | 'line';
@@ -165,6 +168,34 @@ const ICON_SPECS: Record<PiPIconName, { filled?: boolean; nodes: SvgNodeSpec[] }
       { tag: 'path', attrs: { d: 'm6.2 10.2 7.2-5.4' } },
     ],
   },
+  heart: {
+    nodes: [
+      {
+        tag: 'path',
+        attrs: {
+          d: 'M8 13.4s-5.2-3.2-5.2-6.8A3 3 0 0 1 8 4.6a3 3 0 0 1 5.2 2c0 3.6-5.2 6.8-5.2 6.8Z',
+        },
+      },
+    ],
+  },
+  heartFilled: {
+    filled: true,
+    nodes: [
+      {
+        tag: 'path',
+        attrs: {
+          d: 'M8 13.5s-5.3-3.2-5.3-6.9A3.1 3.1 0 0 1 8 4.5a3.1 3.1 0 0 1 5.3 2.1c0 3.7-5.3 6.9-5.3 6.9Z',
+        },
+      },
+    ],
+  },
+  musicNote: {
+    nodes: [
+      { tag: 'path', attrs: { d: 'M6.5 12V4.5l6.5-1.4v7.5' } },
+      { tag: 'circle', attrs: { cx: '4.8', cy: '12', r: '1.7' } },
+      { tag: 'circle', attrs: { cx: '11.3', cy: '10.6', r: '1.7' } },
+    ],
+  },
 };
 
 export function createPiPIcon(doc: Document, name: PiPIconName, size = 14): SVGSVGElement {
@@ -191,6 +222,52 @@ export function createPiPIcon(doc: Document, name: PiPIconName, size = 14): SVGS
       el.setAttribute(k, v);
     }
     svg.appendChild(el);
+  }
+
+  return svg;
+}
+
+export function createMusicBrandIcon(
+  doc: Document,
+  service: 'spotify' | 'ytmusic',
+  size = 13,
+): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const bg = doc.createElementNS(SVG_NS, 'circle');
+  bg.setAttribute('cx', '12');
+  bg.setAttribute('cy', '12');
+  bg.setAttribute('r', '11');
+
+  if (service === 'spotify') {
+    bg.setAttribute('fill', '#1DB954');
+    svg.appendChild(bg);
+    const arcs = doc.createElementNS(SVG_NS, 'path');
+    arcs.setAttribute('d', 'M7 9.6c3.4-1 7.4-.8 10.4.9M7.8 12.8c2.8-.8 6-.6 8.5.7M8.5 15.8c2.2-.5 4.7-.4 6.6.6');
+    arcs.setAttribute('fill', 'none');
+    arcs.setAttribute('stroke', '#0B0F0D');
+    arcs.setAttribute('stroke-width', '1.9');
+    arcs.setAttribute('stroke-linecap', 'round');
+    svg.appendChild(arcs);
+  } else {
+    bg.setAttribute('fill', '#FF0000');
+    svg.appendChild(bg);
+    const ring = doc.createElementNS(SVG_NS, 'circle');
+    ring.setAttribute('cx', '12');
+    ring.setAttribute('cy', '12');
+    ring.setAttribute('r', '6.8');
+    ring.setAttribute('fill', 'none');
+    ring.setAttribute('stroke', '#FFFFFF');
+    ring.setAttribute('stroke-width', '1.5');
+    svg.appendChild(ring);
+    const tri = doc.createElementNS(SVG_NS, 'path');
+    tri.setAttribute('d', 'M10.4 9.2 15.2 12l-4.8 2.8V9.2Z');
+    tri.setAttribute('fill', '#FFFFFF');
+    svg.appendChild(tri);
   }
 
   return svg;
