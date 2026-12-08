@@ -48,10 +48,32 @@ export function BrandIcon({ brand, favIconUrl, size = 17 }: BrandIconProps) {
   if (brand === 'hotstar') {
     return (
       <svg width={size} height={size} viewBox="0 0 28 28" fill="none" aria-hidden="true">
-        <rect x="2" y="2" width="24" height="24" rx="6" fill="#0F1014" />
+        <defs>
+          <linearGradient id="fp-jh-bg" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#0B5CFF" />
+            <stop offset="100%" stop-color="#D90479" />
+          </linearGradient>
+        </defs>
+        <rect x="2" y="2" width="24" height="24" rx="6" fill="url(#fp-jh-bg)" />
         <path
           d="M14 6.5l1.9 4.8 5.1.4-3.9 3.3 1.2 5-4.3-2.7-4.3 2.7 1.2-5-3.9-3.3 5.1-.4L14 6.5z"
-          fill="#38BDF8"
+          fill="#FFFFFF"
+        />
+      </svg>
+    );
+  }
+
+  if (brand === 'zee5') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 28 28" fill="none" aria-hidden="true">
+        <rect x="2" y="2" width="24" height="24" rx="6" fill="#0F0617" />
+        <circle cx="14" cy="14" r="8.6" stroke="#A855F7" stroke-width="1.6" stroke-dasharray="36 14" stroke-linecap="round" />
+        <path
+          d="M9.6 10.5h5.2l-5.2 7h5.4M17.2 10.5h2.7v1.5h-1.6v1.4h1.1c1 0 1.7.7 1.7 1.9 0 1.3-.8 2.2-2.2 2.2-.9 0-1.6-.4-2-.9"
+          stroke="#FFFFFF"
+          stroke-width="1.65"
+          stroke-linecap="round"
+          stroke-linejoin="round"
         />
       </svg>
     );
