@@ -114,6 +114,11 @@ body {
   transition: border-color 180ms var(--ease-out), box-shadow 220ms var(--ease-out);
 }
 
+.fp-card-shortcuts {
+  border-radius: 999px;
+  padding: 2px 20px;
+}
+
 .fp-card-label {
   padding: 12px 0 4px;
   font-size: 10.5px;
@@ -366,8 +371,8 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: 3.5px 10px;
+  border-radius: 999px;
   background: var(--well);
   border: 1px solid var(--border);
   font-family: var(--font);
