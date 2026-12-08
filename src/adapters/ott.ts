@@ -3,7 +3,7 @@ import { findBestVideo } from '../core/video-finder';
 import { queryFirst, safeClick } from '../shared/dom';
 import { createDomSubtitleObserver, extractPageTitle, findButtonByAriaPattern } from './base';
 
-type OttProvider = 'netflix' | 'prime' | 'hotstar';
+type OttProvider = 'netflix' | 'prime' | 'hotstar' | 'zee5';
 
 interface OttProviderSpec {
   id: OttProvider;
@@ -45,8 +45,36 @@ const OTT_PROVIDERS: Record<OttProvider, OttProviderSpec> = {
       '[data-testid="subtitle-text"]',
       '.subtitle-container',
     ],
-    skipSelectors: ['[data-testid="skip-intro-button"]', '[data-testid="skip-recap-button"]'],
+    skipSelectors: [
+      '[data-testid="skip-intro-button"]',
+      '[data-testid="skip-recap-button"]',
+      '[data-testid="skip-credits-button"]',
+    ],
     nextEpisodeSelectors: ['[data-testid="next-episode-button"]', '[data-testid="up-next-cta"]'],
+  },
+  zee5: {
+    id: 'zee5',
+    label: 'ZEE5',
+    titleSelectors: ['.player-title', '.videoTitle', '[data-testid="player-title"]', 'h1'],
+    subtitleSelectors: [
+      '.shaka-text-container span',
+      '.shaka-text-container',
+      '.vjs-text-track-display',
+      '.bmpui-ui-subtitle-label',
+      '[data-testid="subtitle-text"]',
+    ],
+    skipSelectors: [
+      '.skipIntroBtn',
+      '[data-testid="skip-intro"]',
+      '[class*="skipIntro"]',
+      '.bmpui-ui-skip-button',
+    ],
+    nextEpisodeSelectors: [
+      '.nextEpisodeBtn',
+      '[data-testid="next-episode"]',
+      '[class*="nextEpisode"]',
+      '.upNextBtn',
+    ],
   },
 };
 
@@ -62,6 +90,8 @@ export function detectOttProvider(url: URL): OttProvider | null {
     return 'prime';
   }
   if (
+    host === 'jiohotstar.com' ||
+    host.endsWith('.jiohotstar.com') ||
     host === 'hotstar.com' ||
     host.endsWith('.hotstar.com') ||
     host === 'jiocinema.com' ||
@@ -69,7 +99,13 @@ export function detectOttProvider(url: URL): OttProvider | null {
   ) {
     return 'hotstar';
   }
+  if (host === 'zee5.com' || host.endsWith('.zee5.com')) return 'zee5';
   return null;
+}
+
+export function getOttProviderLabel(url: URL): string | null {
+  const provider = detectOttProvider(url);
+  return provider ? OTT_PROVIDERS[provider].label : null;
 }
 
 export const ottAdapter: SiteAdapter = {
@@ -77,7 +113,7 @@ export const ottAdapter: SiteAdapter = {
   name: 'OTT Streaming',
   category: 'ott',
   description:
-    'Netflix, Prime Video & JioHotstar — live DOM subtitle mirroring, Skip Intro/Next Episode controls, and DRM-Safe Video PiP fallback.',
+    'Netflix, Prime Video, JioHotstar & ZEE5: live DOM subtitle mirroring, Skip Intro/Next Episode controls, and DRM-Safe Video PiP fallback.',
   priority: 85,
 
   matches(url: URL): boolean {
@@ -98,7 +134,7 @@ export const ottAdapter: SiteAdapter = {
     if (!best) return null;
 
     const title = extractPageTitle(ctx.doc, spec.label, spec.titleSelectors);
-    const forceVideoPiP = ctx.siteConfig.drmSafeMode || ctx.siteConfig.preferredMode === 'video';
+    const forceVideoPiP = ctx.siteConfig.drmSafeMode;
 
     const buildActions = (): PiPAction[] => {
       const actions: PiPAction[] = [];
