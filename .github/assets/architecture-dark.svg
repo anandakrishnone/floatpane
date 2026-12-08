@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 316" width="920" height="316" role="img" aria-label="FloatPane three-column architecture diagram from any webpage through the FloatPane engine to Frameless Video PiP and Document PiP">
+  
+  <defs>
+    <linearGradient id="archD-card" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#181B22"/>
+      <stop offset="100%" stop-color="#111319"/>
+    </linearGradient>
+    <linearGradient id="archD-hub" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#1D212B"/>
+      <stop offset="100%" stop-color="#12151C"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Left Column: Any Webpage -->
+  <rect x="1" y="32" width="216" height="252" rx="20" fill="url(#archD-card)" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/><line x1="23" y1="33" x2="195" y2="33" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1"/>
+  <text x="23" y="64" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="10.5" font-weight="600" letter-spacing="0.08em">SOURCE TAB</text>
+  <text x="23" y="88" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="16" font-weight="600" letter-spacing="-0.015em">Any Webpage</text>
+  <text x="23" y="114" fill="#A4A8B2" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12.5">Top-frame &amp; Shadow DOM</text>
+  <text x="23" y="133" fill="#A4A8B2" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12.5">video elements, embedded</text>
+  <text x="23" y="152" fill="#A4A8B2" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12.5">iframes, and DOM widgets.</text>
+
+  <line x1="23" y1="176" x2="195" y2="176" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
+  <text x="23" y="200" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="11">content.ts</text>
+  <text x="23" y="220" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="11">frame-scout.ts</text>
+  <text x="23" y="240" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="11">spa-watcher.ts</text>
+  <text x="23" y="260" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="11">auto-pip.ts</text>
+
+  <!-- Connector Left -> Center -->
+  <line x1="219" y1="158" x2="281" y2="158" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.35"/>
+  <path d="M275 153 L282 158 L275 163" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="250" y="148" text-anchor="middle" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="10">DETECT</text>
+
+  <!-- Center Elevated Hub: FloatPane Engine -->
+  <rect x="285" y="1" width="342" height="314" rx="20" fill="url(#archD-hub)" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1"/><line x1="307" y1="2" x2="605" y2="2" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1"/>
+  <text x="307" y="34" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="10.5" font-weight="600" letter-spacing="0.08em">CORE RUNTIME</text>
+  <text x="307" y="59" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="16.5" font-weight="600" letter-spacing="-0.015em">FloatPane Controller</text>
+  <text x="307" y="80" fill="#A4A8B2" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12.5">Routes videos, calls, music, and picked areas.</text>
+  <circle cx="315" cy="116" r="3" fill="#F2F4F8" opacity="0.6"/><text x="328" y="120" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="13" font-weight="600">Video Scorer &amp; Unlock</text><text x="605" y="120" text-anchor="end" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="11">Shadow DOM</text><line x1="307" y1="144" x2="605" y2="144" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/><circle cx="315" cy="164" r="3" fill="#F2F4F8" opacity="0.6"/><text x="328" y="168" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="13" font-weight="600">6 Site Enhancements</text><text x="605" y="168" text-anchor="end" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="11">Auto-matched</text><line x1="307" y1="192" x2="605" y2="192" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/><circle cx="315" cy="212" r="3" fill="#F2F4F8" opacity="0.6"/><text x="328" y="216" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="13" font-weight="600">Whisper Picker</text><text x="605" y="216" text-anchor="end" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="11">CSS Sync</text><line x1="307" y1="240" x2="605" y2="240" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/><circle cx="315" cy="260" r="3" fill="#F2F4F8" opacity="0.6"/><text x="328" y="264" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="13" font-weight="600">Local Preferences</text><text x="605" y="264" text-anchor="end" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="11">WXT Storage</text>
+
+  <!-- Smooth Bezier Forks Center -> Right -->
+  <path d="M629 124 C658 124 662 76 691 76" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.35"/>
+  <path d="M685 71 L692 76 L685 81" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="660" y="66" text-anchor="middle" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="9.5">VIDEO</text>
+
+  <path d="M629 192 C658 192 662 240 691 240" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.35"/>
+  <path d="M685 235 L692 240 L685 245" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="660" y="256" text-anchor="middle" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="9.5">DOC PIP</text>
+
+  <!-- Right Top Card: Frameless Native Video PiP -->
+  <rect x="695" y="1" width="224" height="150" rx="20" fill="url(#archD-card)" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/><line x1="717" y1="2" x2="897" y2="2" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1"/>
+  <text x="717" y="33" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="10" font-weight="600" letter-spacing="0.08em">DEFAULT FOR VIDEOS</text>
+  <text x="717" y="57" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="15" font-weight="600" letter-spacing="-0.015em">Frameless Video PiP</text>
+  <text x="717" y="81" fill="#A4A8B2" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12.2">0px browser titlebar with</text>
+  <text x="717" y="99" fill="#A4A8B2" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12.2">DRM-safe OTT playback and</text>
+  <text x="717" y="117" fill="#A4A8B2" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12.2">Media Session seek controls.</text>
+
+  <!-- Right Bottom Card: Document PiP -->
+  <rect x="695" y="165" width="224" height="150" rx="20" fill="url(#archD-card)" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/><line x1="717" y1="166" x2="897" y2="166" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1"/>
+  <text x="717" y="197" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="10" font-weight="600" letter-spacing="0.08em">WIDGETS &amp; MUSIC</text>
+  <text x="717" y="221" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="15" font-weight="600" letter-spacing="-0.015em">Document PiP</text>
+  <text x="717" y="245" fill="#A4A8B2" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12.2">Slim Music Strip, Pick Area,</text>
+  <text x="717" y="263" fill="#A4A8B2" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12.2">Live Chat drawers, and</text>
+  <text x="717" y="281" fill="#A4A8B2" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12.2">guaranteed DOM restore.</text>
+</svg>
