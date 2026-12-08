@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 218 56" width="218" height="56" role="img" aria-label="FloatPane logo">
+  
+    <g transform="translate(10,8) scale(0.3125)">
+      <path d="M64 23 H40 C31.2 23 24 30.2 24 39 V80 H76"
+            fill="none" stroke="#F7F8FA" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="24" cy="102" r="6.6" fill="#F7F8FA"/>
+      <rect x="56" y="16" width="53" height="44" rx="13" fill="#F7F8FA"/>
+      <path d="M77.44 31.19 L89.31 38 L77.44 44.81 Z" fill="#0D1117"/>
+    </g>
+  <text x="60" y="36" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="25" font-weight="600" letter-spacing="-0.03em">FloatPane</text>
+</svg>
