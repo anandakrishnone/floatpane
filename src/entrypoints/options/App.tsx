@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { getSettings, resetSiteOverride, saveSettings } from '../../shared/storage';
 import { DEFAULT_SETTINGS, type FloatPaneSettings } from '../../types/settings';
 
@@ -10,29 +10,14 @@ function isMacOS(): boolean {
 
 export default function App() {
   const [settings, setSettings] = useState<FloatPaneSettings>(DEFAULT_SETTINGS);
-  const [savedNotice, setSavedNotice] = useState(false);
-  const noticeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     void getSettings().then(setSettings);
-    return () => {
-      if (noticeTimerRef.current !== null) {
-        window.clearTimeout(noticeTimerRef.current);
-      }
-    };
   }, []);
 
   const persist = async (patch: Partial<FloatPaneSettings>) => {
     const next = await saveSettings(patch);
     setSettings(next);
-    setSavedNotice(true);
-    if (noticeTimerRef.current !== null) {
-      window.clearTimeout(noticeTimerRef.current);
-    }
-    noticeTimerRef.current = window.setTimeout(() => {
-      noticeTimerRef.current = null;
-      setSavedNotice(false);
-    }, 1500);
   };
 
   const handleResetSite = async (hostname: string) => {
@@ -57,15 +42,6 @@ export default function App() {
           <img src="/icon/icon-tile.svg" alt="FloatPane" class="fp-opt-mark" />
           <h1 class="fp-opt-title">FloatPane</h1>
         </div>
-        <span
-          class="fp-opt-status"
-          data-visible={String(savedNotice)}
-          role="status"
-          aria-live="polite"
-        >
-          <span class="fp-dot" />
-          <span>Saved</span>
-        </span>
       </header>
 
       <section class="fp-card" aria-label="Preferences">
