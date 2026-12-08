@@ -11,6 +11,7 @@ function createCtx(rawUrl: string, drmSafeMode = false) {
   const url = new URL(rawUrl);
   const siteConfig = {
     ...resolveSiteConfig(DEFAULT_SETTINGS, url.hostname),
+    preferredMode: drmSafeMode ? ('video' as const) : ('document' as const),
     drmSafeMode,
   };
   return {
