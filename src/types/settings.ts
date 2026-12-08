@@ -37,14 +37,14 @@ export interface FloatPaneSettings {
 }
 
 export const DEFAULT_SETTINGS: FloatPaneSettings = {
-  preferredMode: 'auto',
+  preferredMode: 'video',
   autoPiP: true,
   seekSeconds: 10,
   speedPresets: [0.75, 1, 1.25, 1.5, 1.75, 2],
   rememberWindowSize: true,
   copyPageStylesOnPick: true,
-  drmSafeModeDefault: false,
-  captionFontSize: 16,
+  drmSafeModeDefault: true,
+  captionFontSize: 15,
   enabledAdapters: {
     youtube: true,
     ott: true,
