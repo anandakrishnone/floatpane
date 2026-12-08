@@ -167,7 +167,7 @@ export default function App() {
       </section>
 
       <footer class="fp-foot-note">
-        Customize keys in <code>chrome://extensions/shortcuts</code> · Zero telemetry, stored locally.
+        Customize keys in <code>chrome://extensions/shortcuts</code>
       </footer>
     </main>
   );
