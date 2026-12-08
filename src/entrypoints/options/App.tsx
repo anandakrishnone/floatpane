@@ -154,7 +154,7 @@ export default function App() {
         </section>
       )}
 
-      <section class="fp-card" aria-label="Keyboard shortcuts">
+      <section class="fp-card fp-card-shortcuts" aria-label="Keyboard shortcuts">
         <div class="fp-row">
           <div class="fp-row-title">Shortcuts</div>
           <div class="fp-shortcuts">
