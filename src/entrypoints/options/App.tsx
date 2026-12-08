@@ -1,37 +1,38 @@
-import { useEffect, useState } from 'preact/hooks';
-import { BUILTIN_ADAPTERS } from '../../adapters/registry';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { getSettings, resetSiteOverride, saveSettings } from '../../shared/storage';
-import {
-  DEFAULT_SETTINGS,
-  type FloatPaneSettings,
-  type PiPMode,
-  type ToggleableAdapterId,
-} from '../../types/settings';
+import { DEFAULT_SETTINGS, type FloatPaneSettings } from '../../types/settings';
 
-const TOGGLEABLE_ADAPTERS = BUILTIN_ADAPTERS.filter((a) => a.id !== 'universal');
+const SEEK_OPTIONS = [5, 10, 15, 30] as const;
+
+function isMacOS(): boolean {
+  return typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
+}
 
 export default function App() {
   const [settings, setSettings] = useState<FloatPaneSettings>(DEFAULT_SETTINGS);
   const [savedNotice, setSavedNotice] = useState(false);
+  const noticeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     void getSettings().then(setSettings);
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
   }, []);
 
   const persist = async (patch: Partial<FloatPaneSettings>) => {
     const next = await saveSettings(patch);
     setSettings(next);
     setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 1400);
-  };
-
-  const toggleAdapter = (id: ToggleableAdapterId, enabled: boolean) => {
-    void persist({
-      enabledAdapters: {
-        ...settings.enabledAdapters,
-        [id]: enabled,
-      },
-    });
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setSavedNotice(false);
+    }, 1500);
   };
 
   const handleResetSite = async (hostname: string) => {
@@ -39,85 +40,73 @@ export default function App() {
     setSettings(next);
   };
 
+  const mac = isMacOS();
+  const kbdFloat = mac ? '⌥ P' : 'Alt+P';
+  const kbdPick = mac ? '⌥ ⇧ P' : 'Alt+Shift+P';
   const overrideEntries = Object.entries(settings.siteOverrides);
 
   return (
-    <main class="options-page">
-      <header class="hero">
-        <div class="hero-brand">
-          <img src="/icon/48.png" alt="FloatPane" />
-          <div>
-            <h1>FloatPane Settings</h1>
-            <p>Universal Picture-in-Picture &amp; Site Adapters · 100% Local</p>
-          </div>
+    <main class="fp-options">
+      <header class="fp-opt-head">
+        <div class="fp-opt-brand">
+          <img src="/icon/icon-tile.svg" alt="FloatPane" class="fp-opt-mark" />
+          <h1 class="fp-opt-title">FloatPane</h1>
         </div>
-        {savedNotice && <span class="save-badge">Saved</span>}
+        <span class="fp-opt-status" role="status" aria-live="polite">
+          <span class="fp-dot" />
+          <span>{savedNotice ? 'Saved' : '100% Local'}</span>
+        </span>
       </header>
 
-      <section class="panel">
-        <h2>General &amp; Playback</h2>
-
-        <div class="row">
-          <div>
-            <div class="row-title">Default PiP Engine</div>
-            <div class="row-desc">
-              Auto uses Document PiP when supported and falls back to native Video PiP.
-            </div>
-          </div>
-          <select
-            class="control-select"
-            value={settings.preferredMode}
-            onChange={(e) =>
-              void persist({ preferredMode: (e.target as HTMLSelectElement).value as PiPMode })
-            }
-          >
-            <option value="auto">Auto (Recommended)</option>
-            <option value="document">Document PiP</option>
-            <option value="video">Classic Video PiP</option>
-          </select>
-        </div>
-
-        <div class="row">
-          <div>
-            <div class="row-title">Auto-PiP on tab switch</div>
-            <div class="row-desc">
-              Registers the Media Session enterpictureinpicture handler for active playback.
-            </div>
+      <section class="fp-card" aria-label="Preferences">
+        <div class="fp-row">
+          <div class="fp-row-meta">
+            <label class="fp-row-title" for="opt-autopip">
+              Auto-PiP on tab switch
+            </label>
+            <div class="fp-row-sub">Float playing video automatically when switching tabs</div>
           </div>
           <input
+            id="opt-autopip"
             type="checkbox"
-            class="switch"
+            class="fp-switch"
             checked={settings.autoPiP}
             onChange={(e) => void persist({ autoPiP: (e.target as HTMLInputElement).checked })}
           />
         </div>
 
-        <div class="row">
-          <div>
-            <div class="row-title">Seek jump interval</div>
-            <div class="row-desc">Step size used for ± seek buttons and arrow keys.</div>
+        <div class="fp-row">
+          <div class="fp-row-meta">
+            <div class="fp-row-title">Seek step</div>
+            <div class="fp-row-sub">Jump interval for skip buttons and arrow keys</div>
           </div>
-          <select
-            class="control-select"
-            value={String(settings.seekSeconds)}
-            onChange={(e) =>
-              void persist({ seekSeconds: Number((e.target as HTMLSelectElement).value) })
-            }
-          >
-            <option value="5">5 seconds</option>
-            <option value="10">10 seconds</option>
-            <option value="15">15 seconds</option>
-            <option value="30">30 seconds</option>
-          </select>
+          <div class="fp-seg" role="group" aria-label="Seek step">
+            {SEEK_OPTIONS.map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                class="fp-seg-btn"
+                aria-pressed={settings.seekSeconds === sec}
+                onClick={() => void persist({ seekSeconds: sec })}
+              >
+                {sec}s
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div class="row">
-          <div>
-            <div class="row-title">Caption text size ({settings.captionFontSize}px)</div>
-            <div class="row-desc">Size of mirrored subtitles inside Document PiP.</div>
+        <div class="fp-row">
+          <div class="fp-row-meta">
+            <label class="fp-row-title" for="opt-caption-size">
+              Caption size
+              <span class="fp-mono-val">{settings.captionFontSize}px</span>
+            </label>
+            <div class="fp-row-sub">Mirrored subtitle text size in floating player</div>
           </div>
           <input
+            id="opt-caption-size"
             type="range"
+            class="fp-slider"
             min="12"
             max="24"
             step="1"
@@ -128,96 +117,41 @@ export default function App() {
           />
         </div>
 
-        <div class="row">
-          <div>
-            <div class="row-title">Remember floating window size</div>
-            <div class="row-desc">Reopens each adapter at your last resized dimensions.</div>
+        <div class="fp-row">
+          <div class="fp-row-meta">
+            <label class="fp-row-title" for="opt-remember-size">
+              Remember window size
+            </label>
+            <div class="fp-row-sub">Reopen floating windows at your last resized dimensions</div>
           </div>
           <input
+            id="opt-remember-size"
             type="checkbox"
-            class="switch"
+            class="fp-switch"
             checked={settings.rememberWindowSize}
             onChange={(e) =>
               void persist({ rememberWindowSize: (e.target as HTMLInputElement).checked })
             }
           />
         </div>
-
-        <div class="row">
-          <div>
-            <div class="row-title">Copy page styles when picking elements</div>
-            <div class="row-desc">
-              Mirrors CSS stylesheets &amp; theme tokens into Document PiP for picked widgets.
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            class="switch"
-            checked={settings.copyPageStylesOnPick}
-            onChange={(e) =>
-              void persist({ copyPageStylesOnPick: (e.target as HTMLInputElement).checked })
-            }
-          />
-        </div>
-
-        <div class="row">
-          <div>
-            <div class="row-title">Default OTT DRM-Safe Mode</div>
-            <div class="row-desc">
-              Use browser-native Video PiP by default on Netflix, Prime Video, and JioHotstar if
-              your display uses hardware DRM output protection.
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            class="switch"
-            checked={settings.drmSafeModeDefault}
-            onChange={(e) =>
-              void persist({ drmSafeModeDefault: (e.target as HTMLInputElement).checked })
-            }
-          />
-        </div>
-      </section>
-
-      <section class="panel">
-        <h2>Site Adapters</h2>
-        {TOGGLEABLE_ADAPTERS.map((adapter) => {
-          const id = adapter.id as ToggleableAdapterId;
-          return (
-            <div class="row" key={id}>
-              <div>
-                <div class="row-title">{adapter.name}</div>
-                <div class="row-desc">{adapter.description}</div>
-              </div>
-              <input
-                type="checkbox"
-                class="switch"
-                checked={settings.enabledAdapters[id]}
-                onChange={(e) => toggleAdapter(id, (e.target as HTMLInputElement).checked)}
-              />
-            </div>
-          );
-        })}
       </section>
 
       {overrideEntries.length > 0 && (
-        <section class="panel">
-          <h2>Per-Site Overrides</h2>
+        <section class="fp-card" aria-label="Site overrides">
+          <div class="fp-card-label">Site Overrides</div>
           {overrideEntries.map(([hostname, override]) => (
-            <div class="row" key={hostname}>
-              <div>
-                <div class="row-title">{hostname}</div>
-                <div class="row-desc">
-                  Mode: {override.preferredMode ?? 'inherit'} · Auto-PiP:{' '}
-                  {override.autoPiP === undefined ? 'inherit' : override.autoPiP ? 'on' : 'off'}
-                  {override.drmSafeMode !== undefined
-                    ? ` · DRM Safe: ${override.drmSafeMode ? 'on' : 'off'}`
-                    : ''}
+            <div class="fp-row" key={hostname}>
+              <div class="fp-row-meta">
+                <div class="fp-row-title">{hostname}</div>
+                <div class="fp-row-sub">
+                  {override.autoPiP !== undefined
+                    ? `Auto-PiP: ${override.autoPiP ? 'on' : 'off'}`
+                    : 'Custom site rule'}
                 </div>
               </div>
               <button
                 type="button"
-                class="btn-ghost"
+                class="fp-reset-btn"
                 onClick={() => void handleResetSite(hostname)}
               >
                 Reset
@@ -227,24 +161,25 @@ export default function App() {
         </section>
       )}
 
-      <section class="panel">
-        <h2>Shortcuts &amp; Privacy</h2>
-        <div class="row">
-          <div>
-            <div class="row-title">Keyboard Shortcuts</div>
-            <div class="row-desc">
-              Toggle PiP: <span class="kbd">Alt+P</span> · Pick Element:{' '}
-              <span class="kbd">Alt+Shift+P</span> — customize anytime in{' '}
-              <code>chrome://extensions/shortcuts</code>.
-            </div>
+      <section class="fp-card" aria-label="Keyboard shortcuts">
+        <div class="fp-row">
+          <div class="fp-row-title">Shortcuts</div>
+          <div class="fp-shortcuts">
+            <span class="fp-shortcut-pair">
+              <span>Float</span>
+              <span class="fp-kbd">{kbdFloat}</span>
+            </span>
+            <span class="fp-shortcut-pair">
+              <span>Pick</span>
+              <span class="fp-kbd">{kbdPick}</span>
+            </span>
           </div>
         </div>
-        <div class="privacy-box">
-          <strong>Zero Telemetry Pledge:</strong> FloatPane runs 100% locally in your browser. It
-          makes zero external network calls, collects zero analytics, and stores preferences only in
-          your browser&apos;s own extension storage.
-        </div>
       </section>
+
+      <footer class="fp-foot-note">
+        Customize keys in <code>chrome://extensions/shortcuts</code> · Zero telemetry, stored locally.
+      </footer>
     </main>
   );
 }
