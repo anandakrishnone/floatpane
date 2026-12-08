@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 168 24" width="168" height="24" role="img" aria-label="Build from Source">
+  <g transform="translate(1, 3.5) scale(0.70833)" fill="none" stroke="#14161A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="4" width="18" height="16" rx="3"/><polyline points="7 10 10 12.5 7 15"/><line x1="12.5" y1="15" x2="17" y2="15"/>
+  </g>
+  <text x="26" y="16.8" fill="#101114" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="14.5" font-weight="600" letter-spacing="-0.015em">Build from Source</text>
+</svg>
