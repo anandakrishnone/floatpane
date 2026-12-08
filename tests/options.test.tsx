@@ -18,7 +18,7 @@ describe('Options App (A · Centered Ceramic Sheet)', () => {
     expect(screen.getByText('Seek step')).toBeInTheDocument();
     expect(screen.getByText(/Caption size/i)).toBeInTheDocument();
     expect(screen.getByText('Remember window size')).toBeInTheDocument();
-    expect(screen.getByText('Shortcuts')).toBeInTheDocument();
+    expect(screen.getByLabelText('Keyboard shortcuts')).toBeInTheDocument();
 
     // Removed clutter options must not render
     expect(screen.queryByText(/Site Adapters/i)).toBeNull();
