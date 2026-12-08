@@ -101,7 +101,7 @@ Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, a
 | Site Group | Automatic Behavior |
 | :--- | :--- |
 | **YouTube** | Chapters on scrubber, speed presets, mirrored captions, Skip Ad, playlist prev/next, Live Chat and Comments pop-out. |
-| **Netflix, Prime Video &amp; JioHotstar** | DRM-safe frameless playback by default, live subtitle observer, Skip Intro and Next Episode controls. |
+| **Netflix, Prime Video, JioHotstar &amp; ZEE5** | DRM-safe frameless playback by default, live subtitle observer, Skip Intro and Next Episode controls. |
 | **Google Meet, Zoom Web &amp; Teams** | Floating call video with live Mic, Camera, Raise Hand, and Leave Call bindings. |
 | **Twitch &amp; Kick** | Floating live stream paired with a toggleable Live Chat side drawer and Clip action. |
 | **Spotify Web &amp; YouTube Music** | Headerless `380 x 80` Slim Floating Music Strip with album art, transport, active Like heart, and interactive progress hairline. |
