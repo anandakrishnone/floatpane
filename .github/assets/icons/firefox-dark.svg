@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 24" width="96" height="24" role="img" aria-label="Firefox">
+  <g transform="translate(1, 3.5) scale(0.70833)" fill="none" stroke="#F2F4F8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/><path d="M12 3a6 6 0 0 1 4.5 9.8A4.2 4.2 0 1 1 9 11.4"/>
+  </g>
+  <text x="26" y="16.8" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="14.5" font-weight="600" letter-spacing="-0.015em">Firefox</text>
+</svg>
