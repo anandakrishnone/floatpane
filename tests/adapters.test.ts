@@ -107,6 +107,32 @@ describe('Site Adapters', () => {
     expect(safeSession?.presentation).toBe('video-pip-only');
   });
 
+  it('OTT adapter supports JioHotstar and ZEE5 subtitles, Skip Intro, and DRM Safe Mode', () => {
+    document.body.innerHTML = `
+      <div class="player-title">Vikram</div>
+      <div class="shaka-text-container"><span>Once upon a time there lived a ghost.</span></div>
+      <button class="skipIntroBtn">Skip Intro</button>
+    `;
+    attachPlayableVideo();
+
+    const jhSession = ottAdapter.createSession(createCtx('https://www.jiohotstar.com/in/movies/vikram', false));
+    expect(jhSession?.presentation).toBe('reparent-video');
+    expect(jhSession?.title).toBe('Vikram');
+
+    const zeeSession = ottAdapter.createSession(createCtx('https://www.zee5.com/movies/details/vikram', false));
+    expect(zeeSession?.presentation).toBe('reparent-video');
+    expect(zeeSession?.title).toBe('Vikram');
+
+    const captions: string[] = [];
+    const stop = zeeSession?.captionObserver?.((text) => captions.push(text));
+    expect(captions).toContain('Once upon a time there lived a ghost.');
+    stop?.();
+    expect(zeeSession?.actions?.().some((a) => a.id === 'skip-intro')).toBe(true);
+
+    const zeeSafe = ottAdapter.createSession(createCtx('https://www.zee5.com/movies/details/vikram', true));
+    expect(zeeSafe?.presentation).toBe('video-pip-only');
+  });
+
   it('Meetings adapter binds Google Meet Mic, Camera, Raise Hand, and Leave Call controls', () => {
     document.body.innerHTML = `
       <button aria-label="Turn off microphone" data-is-muted="false"></button>
