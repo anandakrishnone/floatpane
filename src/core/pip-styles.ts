@@ -7,6 +7,8 @@ export function getDocumentPiPBaseStyles(captionFontSize = 15): string {
   --fp-text: #f4f6fa;
   --fp-muted: rgba(244, 246, 250, 0.72);
   --fp-caption-size: ${captionFontSize}px;
+  --fp-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --fp-ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
   --fp-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
   --fp-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
 }
@@ -142,7 +144,7 @@ html, body {
   display: flex;
   justify-content: center;
   pointer-events: none;
-  transition: bottom 150ms ease;
+  transition: bottom 220ms var(--fp-ease-out);
 }
 
 .fp-shell[data-controls-visible="true"] .fp-captions,
@@ -191,14 +193,16 @@ html, body {
     rgba(8, 10, 14, 0) 100%
   );
   opacity: 0;
+  transform: translateY(6px);
   pointer-events: none;
-  transition: opacity 150ms ease;
+  transition: opacity 200ms var(--fp-ease-out), transform 240ms var(--fp-ease-out);
 }
 
 .fp-shell[data-controls-visible="true"] .fp-dock,
 .fp-shell:focus-within .fp-dock,
 .fp-shell[data-controls-pinned="true"] .fp-dock {
   opacity: 1;
+  transform: translateY(0);
   pointer-events: auto;
 }
 
@@ -321,7 +325,8 @@ html, body {
   line-height: 1;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 110ms ease, color 110ms ease, transform 80ms ease;
+  transition: background 140ms var(--fp-ease-out), color 140ms var(--fp-ease-out),
+    transform 180ms var(--fp-ease-spring);
 }
 
 .fp-btn:hover:not(:disabled) {
@@ -329,7 +334,8 @@ html, body {
 }
 
 .fp-btn:active:not(:disabled) {
-  transform: scale(0.94);
+  transform: scale(0.9);
+  transition-duration: 80ms;
 }
 
 .fp-btn:focus-visible {
@@ -542,9 +548,22 @@ html, body {
   background: var(--fp-mini-hover);
 }
 
+@keyframes fp-heart-pop {
+  0% {
+    transform: scale(0.75);
+  }
+  55% {
+    transform: scale(1.24);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 .fp-mini-controls .fp-btn[data-action-id="like"][data-active="true"] {
   background: transparent;
   color: #22c55e;
+  animation: fp-heart-pop 320ms var(--fp-ease-spring);
 }
 
 .fp-mini[data-service="ytmusic"] .fp-mini-controls .fp-btn[data-action-id="like"][data-active="true"] {
@@ -564,15 +583,17 @@ html, body {
   justify-content: center;
   flex-shrink: 0;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
-  transition: transform 90ms ease, opacity 110ms ease;
+  transition: transform 200ms var(--fp-ease-spring), opacity 140ms var(--fp-ease-out),
+    box-shadow 180ms var(--fp-ease-out);
 }
 
 .fp-mini-play:hover:not(:disabled) {
-  transform: scale(1.05);
+  transform: scale(1.07);
 }
 
 .fp-mini-play:active:not(:disabled) {
-  transform: scale(0.94);
+  transform: scale(0.91);
+  transition-duration: 80ms;
 }
 
 .fp-mini-play:disabled {
@@ -615,6 +636,14 @@ html, body {
   width: 0%;
   background: var(--fp-mini-rail-fill);
   pointer-events: none;
+  transition: width 260ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 `;
 }
