@@ -368,7 +368,10 @@ export class FloatPaneController {
   ): Promise<ActionResult> {
     const capabilities = detectCapabilities(this.win);
     const wantsVideoOnly =
-      session.presentation === 'video-pip-only' || preferredMode === 'video';
+      session.presentation === 'video-pip-only' ||
+      (preferredMode === 'video' &&
+        session.presentation === 'reparent-video' &&
+        Boolean(session.video));
 
     // Tier 1: Document PiP
     if (!wantsVideoOnly && capabilities.documentPiP) {
