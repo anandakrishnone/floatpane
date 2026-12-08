@@ -114,11 +114,6 @@ body {
   transition: border-color 180ms var(--ease-out), box-shadow 220ms var(--ease-out);
 }
 
-.fp-card-shortcuts {
-  border-radius: 999px;
-  padding: 2px 20px;
-}
-
 .fp-card-label {
   padding: 12px 0 4px;
   font-size: 10.5px;
@@ -351,11 +346,37 @@ body {
   transform: scale(1.16);
 }
 
-/* Shortcuts & Site Reset */
+/* Compact Centered Shortcuts Pill */
+.fp-shortcuts-pill {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(15, 17, 21, 0.03);
+}
+
+.fp-shortcuts-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.fp-shortcuts-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--border-strong);
+  flex-shrink: 0;
+}
+
 .fp-shortcuts {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
