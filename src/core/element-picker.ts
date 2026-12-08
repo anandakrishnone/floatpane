@@ -13,13 +13,26 @@ const PICKER_STYLES = `
   -webkit-font-smoothing: antialiased;
 }
 
+@keyframes fp-pill-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .fp-highlight {
   position: fixed;
   box-sizing: border-box;
   border: 1.5px dashed #101114;
   border-radius: 10px;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.86), 0 10px 26px rgba(15, 17, 21, 0.16);
-  transition: top 55ms ease-out, left 55ms ease-out, width 55ms ease-out, height 55ms ease-out;
+  transition: top 90ms cubic-bezier(0.22, 1, 0.36, 1), left 90ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 90ms cubic-bezier(0.22, 1, 0.36, 1), height 90ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease, box-shadow 160ms ease;
   pointer-events: none;
 }
 
@@ -45,6 +58,7 @@ const PICKER_STYLES = `
   justify-content: space-between;
   gap: 6px;
   pointer-events: none;
+  animation: fp-pill-pop 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .fp-highlight[data-pill-pos="below"] .fp-inline-bar {
@@ -142,10 +156,15 @@ const PICKER_STYLES = `
   font: inherit;
   padding: 0 2px;
   cursor: pointer;
+  transition: color 130ms ease, transform 140ms cubic-bezier(0.34, 1.45, 0.64, 1);
 }
 
 .fp-cancel-btn:hover {
   color: #ffffff;
+}
+
+.fp-cancel-btn:active {
+  transform: scale(0.9);
 }
 
 .fp-start-whisper {
@@ -168,6 +187,7 @@ const PICKER_STYLES = `
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
   pointer-events: auto;
   white-space: nowrap;
+  animation: fp-pill-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 `;
 
