@@ -109,6 +109,18 @@ export class FloatPaneController {
       adapter.id === 'meetings' ||
       presets.some((p) => p.available);
 
+    // Sync live native Video PiP state if PiP was entered externally (e.g. browser Auto-PiP)
+    const nativePiPActive = Boolean(this.doc.pictureInPictureElement);
+    const livePip: ActivePiPState =
+      !this.currentState.active && nativePiPActive
+        ? { active: true, mode: 'video', adapterId: adapter.id }
+        : this.currentState.active &&
+            this.currentState.mode === 'video' &&
+            !nativePiPActive &&
+            !this.videoPiP.isActive()
+          ? { active: false, mode: 'none' }
+          : { ...this.currentState };
+
     const media = this.buildMediaTelemetry(url, adapter, siteConfig, videos, iframeVideoCount);
 
     return {
@@ -123,7 +135,7 @@ export class FloatPaneController {
       },
       media,
       capabilities,
-      pip: { ...this.currentState },
+      pip: livePip,
       pickerActive: this.picker.isActive(),
       videoCount: videos.length,
       iframeVideoCount,
