@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 456" width="920" height="456" role="img" aria-label="FloatPane product overview showing the spatial popup, frameless floating video with chapter scrubber, slim music strip, and whisper element picker">
+  <defs>
+    <linearGradient id="heroD-stage" x1="0%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#181B22"/>
+      <stop offset="100%" stop-color="#101218"/>
+    </linearGradient>
+    <radialGradient id="heroD-vidbg" cx="24%" cy="84%" r="72%">
+      <stop offset="0%" stop-color="#1E6A75"/>
+      <stop offset="55%" stop-color="#16283E"/>
+      <stop offset="100%" stop-color="#0B0F17"/>
+    </radialGradient>
+    <linearGradient id="heroD-scrim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#080A0E" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#080A0E" stop-opacity="0.92"/>
+    </linearGradient>
+    <linearGradient id="heroD-art" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#DC2626"/>
+      <stop offset="60%" stop-color="#7F1D1D"/>
+      <stop offset="100%" stop-color="#12141B"/>
+    </linearGradient>
+    <filter id="heroD-sh" x="-10%" y="-10%" width="124%" height="130%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000000" flood-opacity="0.42"/>
+    </filter>
+    <filter id="heroD-sh-sm" x="-10%" y="-10%" width="124%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.36"/>
+    </filter>
+  </defs>
+
+  <!-- Outer studio canvas card -->
+  <rect x="1" y="1" width="918" height="454" rx="22" fill="url(#heroD-stage)" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/>
+  <line x1="24" y1="2" x2="896" y2="2" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1"/>
+
+  <!-- Subtle architectural dot pattern inside stage -->
+  <g fill="#F7F8FA" opacity="0.05">
+    <circle cx="48" cy="40" r="1.2"/><circle cx="88" cy="40" r="1.2"/><circle cx="128" cy="40" r="1.2"/><circle cx="168" cy="40" r="1.2"/>
+    <circle cx="752" cy="416" r="1.2"/><circle cx="792" cy="416" r="1.2"/><circle cx="832" cy="416" r="1.2"/><circle cx="872" cy="416" r="1.2"/>
+  </g>
+
+  <!-- 1. LEFT: B2 SPATIAL EXTENSION POPUP -->
+  <g transform="translate(46, 36)" filter="url(#heroD-sh)">
+    <rect x="0" y="0" width="292" height="242" rx="16" fill="#13151B" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1"/>
+    <!-- Popup Header -->
+    <rect x="14" y="14" width="28" height="28" rx="8" fill="#0B0D11" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+    <!-- Official YouTube red mark -->
+    <rect x="20" y="22.5" width="16" height="11" rx="3" fill="#FF0000"/>
+    <polygon points="26.5,25.5 31.2,28 26.5,30.5" fill="#FFFFFF"/>
+    <circle cx="41" cy="41" r="3.4" fill="#22C55E" stroke="#13151B" stroke-width="1.5"/>
+
+    <text x="50" y="26" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="12.5" font-weight="600" letter-spacing="-0.015em">Designing Hardware-Grade UI</text>
+    <text x="50" y="39" fill="#8E939E" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="10.2">YouTube · 12:40 · Playing</text>
+    <!-- Gear icon -->
+    <circle cx="268" cy="28" r="3" fill="none" stroke="#8E939E" stroke-width="1.4"/>
+    <circle cx="268" cy="28" r="6.2" fill="none" stroke="#8E939E" stroke-width="1.2" stroke-dasharray="2.1 2.2"/>
+
+    <!-- Live 2px progress hairline -->
+    <rect x="14" y="51" width="264" height="2.2" rx="1.1" fill="#FFFFFF" fill-opacity="0.08"/>
+    <rect x="14" y="51" width="122" height="2.2" rx="1.1" fill="#F2F4F8" fill-opacity="0.78"/>
+
+    <!-- Recessed Hardware Well -->
+    <rect x="14" y="63" width="264" height="122" rx="13" fill="#0B0D11" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+
+    <!-- Left Tile: Float Video (Primary) -->
+    <rect x="20" y="69" width="122" height="110" rx="9.5" fill="#1E222C" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="1"/>
+    <g transform="translate(53, 84)">
+      <rect x="2" y="3" width="42" height="29" rx="6.5" fill="none" stroke="#F7F8FA" stroke-width="1.8" stroke-opacity="0.32"/>
+      <circle cx="8.5" cy="9" r="1.4" fill="#F7F8FA" fill-opacity="0.38"/>
+      <circle cx="13.5" cy="9" r="1.4" fill="#F7F8FA" fill-opacity="0.38"/>
+      <rect x="25" y="14" width="29" height="22" rx="6" fill="#F7F8FA"/>
+      <polygon points="37,20.8 44,25 37,29.2" fill="#1E222C"/>
+    </g>
+    <text x="81" y="146" text-anchor="middle" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="11.8" font-weight="600">Float Video</text>
+    <text x="81" y="161" text-anchor="middle" fill="#8E939E" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="10">⌥P</text>
+
+    <!-- Right Tile: Pick Area -->
+    <rect x="150" y="69" width="122" height="110" rx="9.5" fill="#1E222C" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+    <g transform="translate(184, 84)">
+      <rect x="6" y="5" width="40" height="27" rx="6" fill="none" stroke="#F7F8FA" stroke-width="1.8" stroke-dasharray="4 3.5" stroke-opacity="0.58"/>
+      <circle cx="6" cy="5" r="2.2" fill="#F7F8FA" fill-opacity="0.7"/>
+      <circle cx="46" cy="5" r="2.2" fill="#F7F8FA" fill-opacity="0.7"/>
+      <circle cx="6" cy="32" r="2.2" fill="#F7F8FA" fill-opacity="0.7"/>
+      <path d="M29 19.5l12.5 5-5 2.4-2.4 5z" fill="#F7F8FA"/>
+    </g>
+    <text x="211" y="146" text-anchor="middle" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="11.8" font-weight="600">Pick Area</text>
+    <text x="211" y="161" text-anchor="middle" fill="#8E939E" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="10">⌥⇧P</text>
+
+    <!-- Bottom Dock Chips -->
+    <rect x="14" y="195" width="264" height="34" rx="10" fill="#0B0D11" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+    <rect x="18" y="199" width="126" height="26" rx="7" fill="#1E222C"/>
+    <circle cx="52" cy="212" r="3" fill="#22C55E"/>
+    <text x="61" y="216" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="11" font-weight="600">Auto-PiP</text>
+    <text x="211" y="216" text-anchor="middle" fill="#8E939E" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="11" font-weight="600">Live Chat</text>
+  </g>
+
+  <!-- 2. BOTTOM-LEFT: D WHISPER ELEMENT PICKER PREVIEW -->
+  <g transform="translate(46, 314)" filter="url(#heroD-sh-sm)">
+    <!-- Inline pill right above reticle -->
+    <rect x="0" y="0" width="194" height="22" rx="11" fill="#101218" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1"/>
+    <text x="10" y="14.5" fill="#F4F6FA" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="9.8" font-weight="600">article.response</text>
+    <text x="122" y="14.5" fill="#9AA0AE" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="9.5">460 x 124</text>
+
+    <rect x="230" y="0" width="62" height="22" rx="11" fill="#101218" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1"/>
+    <text x="261" y="14.5" text-anchor="middle" fill="#D5DBE5" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="9.5" font-weight="600">↑↓  Esc</text>
+
+    <!-- Dashed Reticle Card -->
+    <rect x="0" y="28" width="292" height="76" rx="11" fill="#151821" stroke="#F4F6FA" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="16" y="51" fill="#F7F8FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="11.5" font-weight="600">Whisper Element Picker</text>
+    <text x="16" y="68" fill="#A4A8B2" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="10.5">Hover any card, thread, or timer to pop it out.</text>
+    <rect x="16" y="77" width="234" height="17" rx="4.5" fill="#11141B"/>
+    <text x="23" y="88.5" fill="#8E939E" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="9">documentPictureInPicture.requestWindow()</text>
+  </g>
+
+  <!-- 3. TOP-RIGHT: FRAMELESS + D PURE EDGE CHAPTER SCRUBBER VIDEO -->
+  <g transform="translate(382, 36)" filter="url(#heroD-sh)">
+    <rect x="0" y="0" width="492" height="276" rx="12" fill="url(#heroD-vidbg)" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1"/>
+    <!-- Subtle editorial cinema artwork inside frame -->
+    <circle cx="386" cy="84" r="56" fill="#38BDF8" opacity="0.10"/>
+    <circle cx="110" cy="196" r="70" fill="#2DD4BF" opacity="0.12"/>
+    <!-- Abstract minimalist product silhouette in video -->
+    <rect x="164" y="54" width="164" height="104" rx="16" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1"/>
+    <rect x="256" y="102" width="54" height="40" rx="9" fill="#FFFFFF" fill-opacity="0.88"/>
+    <polygon points="278,114 291,122 278,130" fill="#0B0F17"/>
+    <text x="246" y="182" text-anchor="middle" fill="#FFFFFF" fill-opacity="0.52" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="10" letter-spacing="0.12em">1080P · 60 FPS · ZERO TOP BAR</text>
+
+    <!-- Subtle caption pill gliding above hover scrim -->
+    <rect x="112" y="191" width="268" height="23" rx="6" fill="#080A0E" fill-opacity="0.82"/>
+    <text x="246" y="206" text-anchor="middle" fill="#FFFFFF" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11" font-weight="500">"Pure edge-to-edge video when idle."</text>
+
+    <!-- Hover-only bottom scrim (D · Pure Edge + Chapter Scrubber) -->
+    <rect x="0" y="204" width="492" height="72" rx="12" fill="url(#heroD-scrim)"/>
+
+    <!-- Chapter title + monospace timecode -->
+    <text x="16" y="232" fill="#FFFFFF" fill-opacity="0.84" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="10.5" font-weight="500">02 · Frameless Video Layout</text>
+    <text x="476" y="232" text-anchor="end" fill="#FFFFFF" fill-opacity="0.80" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="10.5">12:40 / 28:15</text>
+
+    <!-- Proportional segmented chapter scrubber -->
+    <rect x="16" y="241" width="104" height="3.5" rx="1.75" fill="#FFFFFF"/>
+    <rect x="124" y="241" width="142" height="3.5" rx="1.75" fill="#FFFFFF" fill-opacity="0.26"/>
+    <rect x="124" y="241" width="96" height="3.5" rx="1.75" fill="#FFFFFF"/>
+    <rect x="270" y="241" width="114" height="3.5" rx="1.75" fill="#FFFFFF" fill-opacity="0.26"/>
+    <rect x="388" y="241" width="88" height="3.5" rx="1.75" fill="#FFFFFF" fill-opacity="0.26"/>
+
+    <!-- Bottom SVG transport icons (1.5px stroke) -->
+    <!-- Pause -->
+    <rect x="18" y="253" width="3" height="10" rx="1" fill="#F4F6FA"/>
+    <rect x="24" y="253" width="3" height="10" rx="1" fill="#F4F6FA"/>
+    <!-- Back 10s -->
+    <path d="M44 257a4.8 4.8 0 1 1 .7 4.4" fill="none" stroke="#F4F6FA" stroke-width="1.45" stroke-linecap="round"/>
+    <path d="M44 253.8v3.2h3.2" fill="none" stroke="#F4F6FA" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Fwd 10s -->
+    <path d="M72 257a4.8 4.8 0 1 0-.7 4.4" fill="none" stroke="#F4F6FA" stroke-width="1.45" stroke-linecap="round"/>
+    <path d="M72 253.8v3.2h-3.2" fill="none" stroke="#F4F6FA" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Volume -->
+    <path d="M90 256.2h2.4l3.2-2.6v8.8l-3.2-2.6H90v-3.6Z" fill="none" stroke="#F4F6FA" stroke-width="1.45" stroke-linejoin="round"/>
+    <path d="M98.2 255.8a3.2 3.2 0 0 1 0 4.4" fill="none" stroke="#F4F6FA" stroke-width="1.45" stroke-linecap="round"/>
+
+    <!-- Right action group: Speed, CC active, Frameless switch -->
+    <text x="404" y="261.5" text-anchor="end" fill="#F4F6FA" font-family="'SF Mono', 'IBM Plex Mono', Menlo, ui-monospace, monospace" font-size="10.5" font-weight="600">1.25x</text>
+    <rect x="415" y="251.5" width="22" height="14" rx="4" fill="#FFFFFF"/>
+    <text x="426" y="261.5" text-anchor="middle" fill="#0F1115" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="8.5" font-weight="700">CC</text>
+    <!-- Frameless PiP icon -->
+    <rect x="448" y="253" width="14" height="10.5" rx="2" fill="none" stroke="#F4F6FA" stroke-width="1.4"/>
+    <rect x="454.5" y="257.5" width="5.2" height="3.8" rx="1" fill="#F4F6FA"/>
+  </g>
+
+  <!-- 4. BOTTOM-RIGHT: C SLIM FLOATING MUSIC STRIP -->
+  <g transform="translate(432, 340)" filter="url(#heroD-sh-sm)">
+    <rect x="0" y="0" width="392" height="78" rx="14" fill="#12141B" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1"/>
+    <!-- Album cover art -->
+    <rect x="13" y="13" width="49" height="49" rx="8.5" fill="url(#heroD-art)"/>
+    <path d="M37.5 23 L39.5 35 L50 37.5 L39.5 40 L37.5 52 L35.5 40 L25 37.5 L35.5 35 Z" fill="#FDE047" opacity="0.9"/>
+
+    <!-- Track title + Spotify green icon + Artist -->
+    <text x="74" y="34" fill="#F4F6FA" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="13.2" font-weight="600" letter-spacing="-0.015em">Starboy</text>
+    <circle cx="80" cy="48" r="6" fill="#1DB954"/>
+    <path d="M77.2 46.7c2-.5 4.2-.4 5.8.5M77.7 48.5c1.6-.4 3.4-.3 4.8.4M78.2 50.2c1.2-.3 2.6-.2 3.7.3" fill="none" stroke="#0B0F0D" stroke-width="1.15" stroke-linecap="round"/>
+    <text x="91" y="51.5" fill="#9AA0AE" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11">The Weeknd, Daft Punk</text>
+
+    <!-- Transport buttons -->
+    <!-- Prev -->
+    <path d="M264 33v10" stroke="#F4F6FA" stroke-width="1.5" stroke-linecap="round"/>
+    <polygon points="272,33 266,38 272,43" fill="#F4F6FA"/>
+    <!-- Play/Pause solid circle -->
+    <circle cx="298" cy="38" r="16" fill="#FFFFFF"/>
+    <rect x="293.5" y="32.5" width="3.2" height="11" rx="1" fill="#0F1115"/>
+    <rect x="299.3" y="32.5" width="3.2" height="11" rx="1" fill="#0F1115"/>
+    <!-- Next -->
+    <polygon points="324,33 330,38 324,43" fill="#F4F6FA"/>
+    <path d="M332 33v10" stroke="#F4F6FA" stroke-width="1.5" stroke-linecap="round"/>
+    <!-- Liked Green Heart -->
+    <path d="M362 43.8s-5.4-3.2-5.4-7a3.2 3.2 0 0 1 5.4-2.1 3.2 3.2 0 0 1 5.4 2.1c0 3.8-5.4 7-5.4 7Z" fill="#22C55E"/>
+
+    <!-- Edge-hugging bottom progress hairline -->
+    <rect x="1" y="74.5" width="390" height="3" rx="1.5" fill="#FFFFFF" fill-opacity="0.14"/>
+    <rect x="1" y="74.5" width="166" height="3" rx="1.5" fill="#F4F6FA"/>
+  </g>
+</svg>
