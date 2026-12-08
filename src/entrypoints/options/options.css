@@ -10,6 +10,8 @@
   --active-ink: #ffffff;
   --seg-active: #ffffff;
   --green: #10b981;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', sans-serif;
   --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
 }
@@ -46,6 +48,29 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+@keyframes fp-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fp-pulse-dot {
+  0% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 5px rgba(16, 185, 129, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
 .fp-options {
   max-width: 560px;
   margin: 0 auto;
@@ -53,6 +78,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  animation: fp-enter 280ms var(--ease-out) both;
 }
 
 /* Header strip */
@@ -62,6 +88,7 @@ body {
   justify-content: space-between;
   gap: 12px;
   padding: 0 4px 4px;
+  min-height: 30px;
 }
 
 .fp-opt-brand {
@@ -75,6 +102,11 @@ body {
   height: 26px;
   border-radius: 7px;
   display: block;
+  transition: transform 220ms var(--ease-spring);
+}
+
+.fp-opt-brand:hover .fp-opt-mark {
+  transform: scale(1.06);
 }
 
 .fp-opt-title {
@@ -91,6 +123,15 @@ body {
   font-size: 12px;
   font-weight: 500;
   color: var(--muted);
+  opacity: 0;
+  transform: translateY(-4px) scale(0.95);
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-out), transform 260ms var(--ease-spring);
+}
+
+.fp-opt-status[data-visible='true'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
 }
 
 .fp-dot {
@@ -101,6 +142,10 @@ body {
   flex-shrink: 0;
 }
 
+.fp-opt-status[data-visible='true'] .fp-dot {
+  animation: fp-pulse-dot 900ms ease-out;
+}
+
 /* Centered Ceramic Card */
 .fp-card {
   background: var(--card);
@@ -108,6 +153,7 @@ body {
   border-radius: 16px;
   padding: 6px 18px;
   box-shadow: 0 1px 2px rgba(15, 17, 21, 0.03);
+  transition: border-color 180ms var(--ease-out), box-shadow 220ms var(--ease-out);
 }
 
 .fp-card-label {
@@ -126,6 +172,7 @@ body {
   gap: 16px;
   padding: 14px 0;
   border-top: 1px solid var(--border);
+  transition: opacity 180ms var(--ease-out);
 }
 
 .fp-row:first-child {
@@ -146,6 +193,7 @@ body {
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--ink);
+  cursor: pointer;
 }
 
 .fp-row-sub {
@@ -162,56 +210,79 @@ body {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   margin-left: 6px;
+  transition: color 160ms var(--ease-out);
 }
 
-/* Segmented Pill Control */
+/* Segmented Pill Control with Spring Sliding Thumb */
 .fp-seg {
-  display: inline-flex;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
   align-items: center;
   background: var(--well);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 9.5px;
   padding: 3px;
-  gap: 2px;
   flex-shrink: 0;
 }
 
+.fp-seg-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 4);
+  border-radius: 6.5px;
+  background: var(--seg-active);
+  box-shadow: 0 1px 3px rgba(15, 17, 21, 0.14), 0 0.5px 1px rgba(15, 17, 21, 0.08);
+  transform: translateX(calc(var(--seg-idx, 1) * 100%));
+  transition: transform 260ms var(--ease-spring), background 180ms var(--ease-out);
+  pointer-events: none;
+  z-index: 0;
+}
+
 .fp-seg-btn {
+  position: relative;
+  z-index: 1;
   border: none;
   background: transparent;
   color: var(--muted);
   font-family: var(--font);
   font-size: 12px;
   font-weight: 600;
-  padding: 5px 10px;
+  min-width: 42px;
+  padding: 5px 8px;
   border-radius: 6.5px;
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  transition: color 180ms var(--ease-out), transform 120ms var(--ease-out);
 }
 
 .fp-seg-btn:hover {
   color: var(--ink);
 }
 
-.fp-seg-btn[aria-pressed='true'] {
-  background: var(--seg-active);
-  color: var(--ink);
-  box-shadow: 0 1px 2px rgba(15, 17, 21, 0.12);
+.fp-seg-btn:active {
+  transform: scale(0.92);
 }
 
-/* Tactile macOS Switch */
+.fp-seg-btn[aria-pressed='true'] {
+  color: var(--ink);
+}
+
+/* Tactile macOS Switch with Elastic Press & Spring Glide */
 .fp-switch {
   appearance: none;
   -webkit-appearance: none;
   flex-shrink: 0;
-  width: 38px;
-  height: 22px;
+  width: 40px;
+  height: 23px;
   border-radius: 999px;
   background: var(--well);
   border: 1px solid var(--border-strong);
   position: relative;
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease;
+  transition: background 200ms var(--ease-out), border-color 200ms var(--ease-out),
+    transform 120ms var(--ease-out);
 }
 
 .fp-switch::after {
@@ -219,11 +290,21 @@ body {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
   border-radius: 999px;
   background: var(--muted);
-  transition: transform 140ms ease, background 140ms ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  transition: transform 240ms var(--ease-spring), width 140ms var(--ease-out),
+    background 180ms var(--ease-out);
+}
+
+.fp-switch:active {
+  transform: scale(0.96);
+}
+
+.fp-switch:active::after {
+  width: 21px;
 }
 
 .fp-switch:checked {
@@ -232,51 +313,79 @@ body {
 }
 
 .fp-switch:checked::after {
-  transform: translateX(16px);
+  transform: translateX(17px);
   background: var(--active-ink);
+}
+
+.fp-switch:checked:active::after {
+  transform: translateX(13px);
 }
 
 .fp-switch:focus-visible,
 .fp-seg-btn:focus-visible,
-.fp-reset-btn:focus-visible {
+.fp-reset-btn:focus-visible,
+.fp-slider:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
-/* Monochrome Range Slider */
+/* Monochrome Range Slider with Live Filled Track & Spring Thumb */
 .fp-slider {
   -webkit-appearance: none;
   appearance: none;
-  width: 132px;
-  height: 4px;
+  width: 136px;
+  height: 5px;
   border-radius: 999px;
-  background: var(--well);
+  background: linear-gradient(
+    to right,
+    var(--active-bg) 0%,
+    var(--active-bg) var(--pct, 25%),
+    var(--well) var(--pct, 25%),
+    var(--well) 100%
+  );
   border: 1px solid var(--border);
   outline: none;
   cursor: pointer;
   flex-shrink: 0;
+  transition: border-color 160ms var(--ease-out);
 }
 
 .fp-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   border-radius: 999px;
   background: var(--active-bg);
   border: 2px solid var(--card);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
   cursor: pointer;
+  transition: transform 200ms var(--ease-spring), box-shadow 180ms var(--ease-out);
+}
+
+.fp-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.16);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.fp-slider:active::-webkit-slider-thumb {
+  transform: scale(1.06);
+  box-shadow: 0 0 0 4px rgba(15, 17, 21, 0.12);
 }
 
 .fp-slider::-moz-range-thumb {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   border-radius: 999px;
   background: var(--active-bg);
   border: 2px solid var(--card);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
   cursor: pointer;
+  transition: transform 200ms var(--ease-spring), box-shadow 180ms var(--ease-out);
+}
+
+.fp-slider:hover::-moz-range-thumb {
+  transform: scale(1.16);
 }
 
 /* Shortcuts & Site Reset */
@@ -307,6 +416,12 @@ body {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--ink);
+  transition: transform 160ms var(--ease-spring), border-color 160ms var(--ease-out);
+}
+
+.fp-kbd:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
 }
 
 .fp-reset-btn {
@@ -319,11 +434,18 @@ body {
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: opacity 110ms ease;
+  transition: transform 140ms var(--ease-spring), background 160ms var(--ease-out),
+    border-color 160ms var(--ease-out);
 }
 
 .fp-reset-btn:hover {
-  opacity: 0.82;
+  background: var(--card);
+  border-color: var(--ink);
+  transform: translateY(-1px);
+}
+
+.fp-reset-btn:active {
+  transform: scale(0.94);
 }
 
 .fp-foot-note {
@@ -338,4 +460,14 @@ body {
   font-size: 11px;
   color: var(--ink);
   opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
