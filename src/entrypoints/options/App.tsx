@@ -52,10 +52,12 @@ export default function App() {
           <img src="/icon/icon-tile.svg" alt="FloatPane" class="fp-opt-mark" />
           <h1 class="fp-opt-title">FloatPane</h1>
         </div>
-        <span class="fp-opt-status" role="status" aria-live="polite">
-          <span class="fp-dot" />
-          <span>{savedNotice ? 'Saved' : '100% Local'}</span>
-        </span>
+        {savedNotice && (
+          <span class="fp-opt-status" role="status" aria-live="polite">
+            <span class="fp-dot" />
+            <span>Saved</span>
+          </span>
+        )}
       </header>
 
       <section class="fp-card" aria-label="Preferences">
