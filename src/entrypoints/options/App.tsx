@@ -44,6 +44,11 @@ export default function App() {
   const kbdFloat = mac ? '⌥ P' : 'Alt+P';
   const kbdPick = mac ? '⌥ ⇧ P' : 'Alt+Shift+P';
   const overrideEntries = Object.entries(settings.siteOverrides);
+  const activeSeekIdx = Math.max(
+    0,
+    SEEK_OPTIONS.indexOf(settings.seekSeconds as (typeof SEEK_OPTIONS)[number]),
+  );
+  const captionPct = `${(((settings.captionFontSize - 12) / (24 - 12)) * 100).toFixed(1)}%`;
 
   return (
     <main class="fp-options">
@@ -52,12 +57,15 @@ export default function App() {
           <img src="/icon/icon-tile.svg" alt="FloatPane" class="fp-opt-mark" />
           <h1 class="fp-opt-title">FloatPane</h1>
         </div>
-        {savedNotice && (
-          <span class="fp-opt-status" role="status" aria-live="polite">
-            <span class="fp-dot" />
-            <span>Saved</span>
-          </span>
-        )}
+        <span
+          class="fp-opt-status"
+          data-visible={String(savedNotice)}
+          role="status"
+          aria-live="polite"
+        >
+          <span class="fp-dot" />
+          <span>Saved</span>
+        </span>
       </header>
 
       <section class="fp-card" aria-label="Preferences">
@@ -82,7 +90,13 @@ export default function App() {
             <div class="fp-row-title">Seek step</div>
             <div class="fp-row-sub">Jump interval for skip buttons and arrow keys</div>
           </div>
-          <div class="fp-seg" role="group" aria-label="Seek step">
+          <div
+            class="fp-seg"
+            role="group"
+            aria-label="Seek step"
+            style={{ '--seg-idx': activeSeekIdx } as Record<string, string | number>}
+          >
+            <span class="fp-seg-thumb" aria-hidden="true" />
             {SEEK_OPTIONS.map((sec) => (
               <button
                 key={sec}
@@ -113,6 +127,7 @@ export default function App() {
             max="24"
             step="1"
             value={settings.captionFontSize}
+            style={{ '--pct': captionPct } as Record<string, string>}
             onInput={(e) =>
               void persist({ captionFontSize: Number((e.target as HTMLInputElement).value) })
             }
