@@ -15,6 +15,7 @@ import {
   type SiteOverride,
 } from '../types/settings';
 import { AdapterRegistry } from '../adapters/registry';
+import { getOttProviderLabel } from '../adapters/ott';
 import { universalAdapter } from '../adapters/universal';
 import { getSettings, updateSiteOverride, watchSettings } from '../shared/storage';
 import { describeElement } from '../shared/dom';
@@ -151,7 +152,16 @@ export class FloatPaneController {
     if (host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be') return 'youtube';
     if (host === 'netflix.com' || host.endsWith('.netflix.com')) return 'netflix';
     if (host === 'primevideo.com' || host.endsWith('.primevideo.com') || host.includes('amazon.')) return 'prime';
-    if (host === 'hotstar.com' || host.endsWith('.hotstar.com') || host.includes('jiocinema.')) return 'hotstar';
+    if (
+      host === 'jiohotstar.com' ||
+      host.endsWith('.jiohotstar.com') ||
+      host === 'hotstar.com' ||
+      host.endsWith('.hotstar.com') ||
+      host.includes('jiocinema.')
+    ) {
+      return 'hotstar';
+    }
+    if (host === 'zee5.com' || host.endsWith('.zee5.com')) return 'zee5';
     if (host === 'meet.google.com') return 'meet';
     if (host === 'zoom.us' || host.endsWith('.zoom.us')) return 'zoom';
     if (host === 'teams.microsoft.com' || host === 'teams.live.com') return 'teams';
@@ -188,7 +198,7 @@ export class FloatPaneController {
       this.doc.title ||
       url.hostname
     )
-      .replace(/\s*[-|·]\s*(YouTube|Netflix|Twitch|Spotify|Google Meet)$/i, '')
+      .replace(/\s*[-|·]\s*(YouTube|Netflix|Prime Video|JioHotstar|Hotstar|ZEE5|Twitch|Spotify|Google Meet)$/i, '')
       .trim();
 
     let isPlaying = Boolean(best?.playing);
@@ -229,7 +239,12 @@ export class FloatPaneController {
     }
 
     const totalVideos = videos.length + iframeVideoCount;
-    const siteLabel = adapter.id === 'universal' ? url.hostname : adapter.name;
+    const siteLabel =
+      adapter.id === 'universal'
+        ? url.hostname
+        : adapter.id === 'ott'
+          ? (getOttProviderLabel(url) ?? adapter.name)
+          : adapter.name;
     let subtitle = '';
     if (this.currentState.active) {
       subtitle = `Floating · ${this.currentState.mode === 'document' ? 'Enhanced' : 'Video PiP'}`;
@@ -382,6 +397,7 @@ export class FloatPaneController {
     const wantsVideoOnly =
       session.presentation === 'video-pip-only' ||
       (preferredMode === 'video' &&
+        session.adapterId !== 'ott' &&
         session.presentation === 'reparent-video' &&
         Boolean(session.video));
 
