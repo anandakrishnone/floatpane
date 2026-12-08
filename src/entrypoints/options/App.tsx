@@ -155,18 +155,15 @@ export default function App() {
       )}
 
       <section class="fp-shortcuts-pill" aria-label="Keyboard shortcuts">
-        <span class="fp-shortcuts-label">Shortcuts</span>
+        <span class="fp-shortcut-pair">
+          <span>Float</span>
+          <span class="fp-kbd">{kbdFloat}</span>
+        </span>
         <span class="fp-shortcuts-sep" aria-hidden="true" />
-        <div class="fp-shortcuts">
-          <span class="fp-shortcut-pair">
-            <span>Float</span>
-            <span class="fp-kbd">{kbdFloat}</span>
-          </span>
-          <span class="fp-shortcut-pair">
-            <span>Pick</span>
-            <span class="fp-kbd">{kbdPick}</span>
-          </span>
-        </div>
+        <span class="fp-shortcut-pair">
+          <span>Pick</span>
+          <span class="fp-kbd">{kbdPick}</span>
+        </span>
       </section>
 
       <footer class="fp-foot-note">
