@@ -20,6 +20,7 @@ export type SiteBrandId =
   | 'netflix'
   | 'prime'
   | 'hotstar'
+  | 'zee5'
   | 'meet'
   | 'zoom'
   | 'teams'
