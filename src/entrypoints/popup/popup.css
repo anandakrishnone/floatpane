@@ -160,6 +160,69 @@ button {
   margin-top: 1px;
 }
 
+.fp-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.fp-icon-action {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 150ms var(--ease-out), color 150ms var(--ease-out),
+    transform 200ms var(--ease-spring);
+}
+
+.fp-icon-action:hover {
+  background: var(--well);
+  color: var(--ink);
+  transform: translateY(-1px);
+}
+
+.fp-icon-action:active {
+  transform: scale(0.92);
+}
+
+.fp-notice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fp-local-cta {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: background 150ms var(--ease-out), border-color 150ms var(--ease-out),
+    transform 200ms var(--ease-spring);
+}
+
+.fp-local-cta:hover {
+  border-color: var(--ink-3);
+  transform: translateY(-1px);
+}
+
+.fp-local-cta:active {
+  transform: scale(0.96);
+}
+
 .fp-gear {
   width: 26px;
   height: 26px;
