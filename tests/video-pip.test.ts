@@ -121,4 +121,79 @@ describe('VideoPiPEngine live DVR seek support', () => {
     Object.defineProperty(vod, 'currentTime', { value: 120, writable: true, configurable: true });
     expect(getLiveDvrWindow(document, vod)).toBeNull();
   });
+
+  it('re-asserts prev/next MediaSession actions after Shorts navigation and swaps video nodes safely', async () => {
+    const handlers = new Map<string, MediaSessionActionHandler | null>();
+    Object.defineProperty(navigator, 'mediaSession', {
+      value: {
+        metadata: null,
+        playbackState: 'none',
+        setActionHandler: vi.fn((action: string, handler: MediaSessionActionHandler | null) => {
+          handlers.set(action, handler);
+        }),
+      },
+      configurable: true,
+    });
+
+    const v1 = document.createElement('video');
+    const v2 = document.createElement('video');
+    Object.defineProperty(v1, 'readyState', { value: 4, configurable: true });
+    Object.defineProperty(v2, 'readyState', { value: 4, configurable: true });
+    const req1 = vi.fn().mockResolvedValue({});
+    const req2 = vi.fn().mockImplementation(async () => {
+      // Simulate Chromium firing leavepictureinpicture on v1 during swap to v2
+      v1.dispatchEvent(new Event('leavepictureinpicture'));
+      return {};
+    });
+    Object.defineProperty(v1, 'requestPictureInPicture', { value: req1, configurable: true });
+    Object.defineProperty(v2, 'requestPictureInPicture', { value: req2, configurable: true });
+    document.body.append(v1, v2);
+
+    const onClose = vi.fn();
+    const swapHolder: { fn: ((v: HTMLVideoElement) => void) | null } = { fn: null };
+    const nextRun = vi.fn();
+    const prevRun = vi.fn();
+
+    const engine = new VideoPiPEngine(document);
+    await engine.open(
+      v1,
+      {
+        adapterId: 'shorts',
+        presentation: 'reparent-video',
+        title: '@creator · Demo Reel',
+        video: v1,
+        actions: () => [
+          { id: 'prev-short', label: 'Previous', icon: '↑', run: prevRun },
+          { id: 'next-short', label: 'Next', icon: '↓', run: nextRun },
+        ],
+        observeActiveVideo: (cb) => {
+          swapHolder.fn = cb;
+          return () => {
+            swapHolder.fn = null;
+          };
+        },
+      },
+      10,
+      onClose,
+    );
+
+    expect(typeof handlers.get('nexttrack')).toBe('function');
+    expect(typeof handlers.get('previoustrack')).toBe('function');
+
+    // Simulate YouTube Shorts wiping nexttrack/previoustrack on play -> engine restores them
+    handlers.set('nexttrack', null);
+    handlers.set('previoustrack', null);
+    v1.dispatchEvent(new Event('play'));
+    expect(typeof handlers.get('nexttrack')).toBe('function');
+    expect(typeof handlers.get('previoustrack')).toBe('function');
+
+    // Simulate Instagram Reels swapping to v2 while v1 fires leavepictureinpicture
+    swapHolder.fn?.(v2);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(req2).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(engine.getActiveVideo()).toBe(v2);
+
+    await engine.close();
+  });
 });
