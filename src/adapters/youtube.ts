@@ -47,11 +47,16 @@ export function extractYouTubeChapters(doc: Document): ChapterItem[] {
 }
 
 function getYouTubeLiveChat(doc: Document): HTMLElement | null {
-  return queryFirst<HTMLElement>(doc, [
+  const frame = queryFirst<HTMLElement>(doc, [
     'ytd-live-chat-frame:not([collapsed])',
-    '#chat-container ytd-live-chat-frame',
-    '#chat',
+    '#chat-container ytd-live-chat-frame:not([collapsed])',
   ]);
+  if (frame) return frame;
+  const fallback = doc.querySelector<HTMLElement>('#chat');
+  if (fallback && !fallback.hasAttribute('collapsed') && fallback.offsetHeight > 40) {
+    return fallback;
+  }
+  return null;
 }
 
 export const youtubeAdapter: SiteAdapter = {
