@@ -38,6 +38,13 @@ export interface SubtitleTrackOption {
   active: boolean;
 }
 
+export interface AudioTrackOption {
+  id: string;
+  label: string;
+  lang?: string;
+  active: boolean;
+}
+
 export interface WidgetPreset {
   id: string;
   label: string;
@@ -102,6 +109,8 @@ export interface AdapterSession {
   maxVolume?: number;
   subtitleTracks?: () => SubtitleTrackOption[];
   selectSubtitleTrack?: (trackId: string | null) => void;
+  audioTracks?: () => AudioTrackOption[];
+  selectAudioTrack?: (trackId: string) => void;
   defaultSize?: WindowSize;
   drmProtected?: boolean;
   preservePageStyles?: boolean;
