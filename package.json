@@ -19,6 +19,7 @@
     "postinstall": "wxt prepare"
   },
   "dependencies": {
+    "@audio/decode-eac3": "^1.0.0",
     "preact": "^10.26.4"
   },
   "devDependencies": {
