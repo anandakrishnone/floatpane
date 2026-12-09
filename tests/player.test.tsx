@@ -11,7 +11,7 @@ describe('Local Media Player (VLC mode)', () => {
 
     try {
       const { container, unmount } = render(<PlayerApp />);
-      expect(screen.getByText('FloatPane Local Player')).toBeInTheDocument();
+      expect(screen.getByText('Drop a video or audio file')).toBeInTheDocument();
 
       const fileInputs = container.querySelectorAll('input[type="file"]');
       const mediaInput = fileInputs[0] as HTMLInputElement;
