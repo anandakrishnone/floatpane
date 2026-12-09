@@ -2,6 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { DocumentPiPEngine } from '../../core/document-pip';
 import { VideoPiPEngine } from '../../core/video-pip';
 import { AudioBoostController } from '../../shared/audio-boost';
+import {
+  classifyMkvAudioBackend,
+  isTextSubtitleCodec,
+  MkvStreamEngine,
+} from '../../shared/mkv-audio-engine';
+import { parseMkvMetadata, type MkvMetadata } from '../../shared/mkv-demuxer';
 import { getSettings } from '../../shared/storage';
 import {
   findActiveCueText,
@@ -23,6 +29,7 @@ interface LocalMediaItem {
   id: string;
   name: string;
   url: string;
+  file: File;
   size: number;
   isAudioOnly: boolean;
 }
@@ -77,11 +84,13 @@ export default function App() {
   const [subTracks, setSubTracks] = useState<ParsedSubtitleTrack[]>([]);
   const [activeSubId, setActiveSubId] = useState<string | null>(null);
   const [subDelay, setSubDelay] = useState<number>(0);
-  const [nativeSubCount, setNativeSubCount] = useState<number>(0);
+  const [, setNativeSubCount] = useState<number>(0);
   const [audioTracks, setAudioTracks] = useState<AudioTrackItem[]>([]);
   const [extAudioTracks, setExtAudioTracks] = useState<ExternalAudioTrack[]>([]);
   const [activeAudioId, setActiveAudioId] = useState<string>('native-0');
   const [audioDelay, setAudioDelay] = useState<number>(0);
+  const [mkvMeta, setMkvMeta] = useState<MkvMetadata | null>(null);
+  const [mkvSubVersion, setMkvSubVersion] = useState<number>(0);
 
   const [paused, setPaused] = useState<boolean>(true);
   const [currentTime, setCurrentTime] = useState<number>(0);
@@ -110,6 +119,7 @@ export default function App() {
   const audioInputRef = useRef<HTMLInputElement>(null);
   const boostRef = useRef<AudioBoostController | null>(null);
   const extBoostRef = useRef<AudioBoostController | null>(null);
+  const mkvEngineRef = useRef<MkvStreamEngine | null>(null);
   const docPiPRef = useRef<DocumentPiPEngine | null>(null);
   const videoPiPRef = useRef<VideoPiPEngine | null>(null);
   const hideHudTimer = useRef<number | null>(null);
@@ -127,6 +137,9 @@ export default function App() {
   const extAudioTracksRef = useRef<ExternalAudioTrack[]>(extAudioTracks);
   const activeAudioIdRef = useRef<string>(activeAudioId);
   const audioDelayRef = useRef<number>(audioDelay);
+  const mkvMetaRef = useRef<MkvMetadata | null>(mkvMeta);
+  const volumeRef = useRef<number>(volume);
+  const mutedRef = useRef<boolean>(muted);
 
   subTracksRef.current = subTracks;
   activeSubIdRef.current = activeSubId;
@@ -138,6 +151,9 @@ export default function App() {
   extAudioTracksRef.current = extAudioTracks;
   activeAudioIdRef.current = activeAudioId;
   audioDelayRef.current = audioDelay;
+  mkvMetaRef.current = mkvMeta;
+  volumeRef.current = volume;
+  mutedRef.current = muted;
 
   const activeItem = playlist[activeIndex] ?? null;
 
@@ -168,6 +184,8 @@ export default function App() {
     return () => {
       docPiPRef.current?.close();
       void videoPiPRef.current?.close();
+      mkvEngineRef.current?.destroy();
+      mkvEngineRef.current = null;
       boostRef.current?.destroy();
       extBoostRef.current?.destroy();
       for (const item of playlistRef.current) {
@@ -203,15 +221,94 @@ export default function App() {
     };
   }, []);
 
-  // Compute live caption text from active parsed track (or native HTML5 textTracks)
-  const activeCueText = useMemo(() => {
-    if (!activeSubId) return '';
-    const parsed = subTracks.find((t) => t.id === activeSubId);
+  // Parse Matroska/MKV container headers on load for embedded multi-audio & subtitle tracks
+  useEffect(() => {
+    mkvEngineRef.current?.destroy();
+    mkvEngineRef.current = null;
+    mkvMetaRef.current = null;
+    setMkvMeta(null);
+    setMkvSubVersion(0);
+    if (!activeItem) return;
+
+    let cancelled = false;
+    void parseMkvMetadata(activeItem.file)
+      .then(async (meta) => {
+        if (cancelled || !meta) return;
+        const vid = videoRef.current;
+        if (!vid) return;
+
+        mkvMetaRef.current = meta;
+        setMkvMeta(meta);
+
+        const engine = new MkvStreamEngine(activeItem.file, meta, vid, {
+          onSubtitlesUpdated: () => setMkvSubVersion((v) => v + 1),
+          onError: (msg) => setErrorMsg(msg),
+        });
+        mkvEngineRef.current = engine;
+
+        // Auto-select default embedded audio track
+        const defAudio = meta.audioTracks.find((t) => t.isDefault) ?? meta.audioTracks[0];
+        if (defAudio) {
+          const trackId = `mkv-audio-${defAudio.trackNumber}`;
+          activeAudioIdRef.current = trackId;
+          setActiveAudioId(trackId);
+          const backend = classifyMkvAudioBackend(defAudio.codecId);
+          if (backend === 'eac3-wasm' || backend === 'pcm') {
+            vid.muted = true;
+            engine.setGain(mutedRef.current ? 0 : volumeRef.current);
+            engine.setAudioDelay(audioDelayRef.current);
+            const ok = await engine.selectAudioTrack(defAudio.trackNumber);
+            if (!cancelled && ok) {
+              const countNote =
+                meta.audioTracks.length > 1 ? ` · ${meta.audioTracks.length} audio tracks` : '';
+              showOsd(`${defAudio.displayLabel} (${defAudio.badge})${countNote}`);
+            }
+          } else if (meta.audioTracks.length > 1) {
+            showOsd(`${meta.audioTracks.length} embedded audio tracks`);
+          }
+        }
+
+        // Auto-select default embedded text subtitle if user hasn't picked one already
+        const defSub = meta.subtitleTracks.find(
+          (s) => isTextSubtitleCodec(s.codecId) && s.isDefault,
+        );
+        if (defSub && !activeSubIdRef.current && !cancelled) {
+          const subId = `mkv-sub-${defSub.trackNumber}`;
+          activeSubIdRef.current = subId;
+          setActiveSubId(subId);
+          engine.setSubtitleStreaming(true);
+          void engine.primeSubtitlesAt(vid.currentTime);
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+      mkvEngineRef.current?.destroy();
+      mkvEngineRef.current = null;
+    };
+  }, [activeItem?.id]);
+
+  const getActiveCueTextAt = (timeSec: number): string => {
+    const id = activeSubIdRef.current;
+    if (!id) return '';
+    if (id.startsWith('mkv-sub-')) {
+      const num = Number(id.replace('mkv-sub-', ''));
+      const cues = mkvEngineRef.current?.getSubtitleCues(num) ?? [];
+      return findActiveCueText(cues, timeSec, subDelayRef.current);
+    }
+    const parsed = subTracksRef.current.find((t) => t.id === id);
     if (parsed) {
-      return findActiveCueText(parsed.cues, currentTime, subDelay);
+      return findActiveCueText(parsed.cues, timeSec, subDelayRef.current);
     }
     return '';
-  }, [activeSubId, subTracks, currentTime, subDelay]);
+  };
+
+  // Compute live caption text from active parsed track or embedded MKV subtitle stream
+  const activeCueText = useMemo(() => {
+    void mkvSubVersion;
+    return getActiveCueTextAt(currentTime);
+  }, [activeSubId, subTracks, currentTime, subDelay, mkvSubVersion]);
 
   // Notify floating Document PiP caption observers whenever subtitle cue changes
   useEffect(() => {
@@ -221,6 +318,7 @@ export default function App() {
   }, [activeCueText]);
 
   const isUsingExternalAudio = () => activeAudioIdRef.current.startsWith('ext-audio-');
+  const isUsingMkvAudio = () => Boolean(mkvEngineRef.current?.isAudioActive());
 
   const syncExternalAudio = (forceTime = false) => {
     const vid = videoRef.current;
@@ -248,7 +346,10 @@ export default function App() {
 
   const applyVolume = (nextLevel: number, announce = false) => {
     const clamped = Math.max(0, Math.min(2, Math.round(nextLevel * 100) / 100));
-    if (isUsingExternalAudio()) {
+    if (isUsingMkvAudio()) {
+      if (videoRef.current) videoRef.current.muted = true;
+      mkvEngineRef.current?.setGain(clamped);
+    } else if (isUsingExternalAudio()) {
       if (videoRef.current) videoRef.current.muted = true;
       if (extBoostRef.current) {
         extBoostRef.current.setLevel(clamped);
@@ -265,6 +366,8 @@ export default function App() {
         videoRef.current.volume = Math.min(1, clamped);
       }
     }
+    volumeRef.current = clamped;
+    mutedRef.current = clamped === 0;
     setVolume(clamped);
     setMuted(clamped === 0);
     if (announce) {
@@ -274,9 +377,24 @@ export default function App() {
   };
 
   const toggleMute = () => {
+    if (isUsingMkvAudio()) {
+      const nextMuted = !mutedRef.current;
+      const restoreVol = volumeRef.current > 0 ? volumeRef.current : 1;
+      mutedRef.current = nextMuted;
+      setMuted(nextMuted);
+      if (!nextMuted && volumeRef.current === 0) {
+        volumeRef.current = restoreVol;
+        setVolume(restoreVol);
+      }
+      mkvEngineRef.current?.setGain(nextMuted ? 0 : restoreVol);
+      showOsd(nextMuted ? 'Muted' : `Volume ${Math.round(restoreVol * 100)}%`);
+      return;
+    }
     const activeBoost = isUsingExternalAudio() ? extBoostRef.current : boostRef.current;
     if (activeBoost) {
       const nextMuted = activeBoost.toggleMute();
+      mutedRef.current = nextMuted;
+      volumeRef.current = activeBoost.getLevel();
       setMuted(nextMuted);
       setVolume(activeBoost.getLevel());
       showOsd(nextMuted ? 'Muted' : `Volume ${Math.round(activeBoost.getLevel() * 100)}%`);
@@ -285,6 +403,7 @@ export default function App() {
     const media = isUsingExternalAudio() ? extAudioRef.current : videoRef.current;
     if (!media) return;
     media.muted = !media.muted;
+    mutedRef.current = media.muted;
     setMuted(media.muted);
     showOsd(media.muted ? 'Muted' : `Volume ${Math.round(media.volume * 100)}%`);
   };
@@ -317,6 +436,7 @@ export default function App() {
   };
 
   const selectSubtitleTrack = (id: string | null) => {
+    activeSubIdRef.current = id;
     setActiveSubId(id);
     const vid = videoRef.current;
     if (vid?.textTracks) {
@@ -325,6 +445,15 @@ export default function App() {
         if (track) track.mode = id === `native-${i}` ? 'showing' : 'disabled';
       }
     }
+    if (id?.startsWith('mkv-sub-')) {
+      mkvEngineRef.current?.setSubtitleStreaming(true);
+      void mkvEngineRef.current?.primeSubtitlesAt(vid?.currentTime ?? 0);
+      const num = Number(id.replace('mkv-sub-', ''));
+      const matched = mkvMetaRef.current?.subtitleTracks.find((s) => s.trackNumber === num);
+      showOsd(`Subtitles: ${matched?.displayLabel ?? 'Embedded'}`);
+      return;
+    }
+    mkvEngineRef.current?.setSubtitleStreaming(false);
     const matchedParsed = subTracksRef.current.find((t) => t.id === id);
     if (id === null) showOsd('Subtitles Off');
     else if (matchedParsed) showOsd(`Subtitles: ${matchedParsed.label}`);
@@ -337,6 +466,19 @@ export default function App() {
       label: `${t.label} (.${t.format})`,
       active: activeSubIdRef.current === t.id,
     }));
+
+    if (mkvMetaRef.current) {
+      for (const s of mkvMetaRef.current.subtitleTracks) {
+        if (!isTextSubtitleCodec(s.codecId)) continue;
+        const id = `mkv-sub-${s.trackNumber}`;
+        opts.push({
+          id,
+          label: s.displayLabel,
+          lang: s.badge,
+          active: activeSubIdRef.current === id,
+        });
+      }
+    }
 
     const vid = videoRef.current;
     if (vid?.textTracks) {
@@ -413,7 +555,17 @@ export default function App() {
 
   const buildAudioOptions = (): AudioTrackOption[] => {
     const opts: AudioTrackOption[] = [];
-    if (audioTracksRef.current.length > 0) {
+    if (mkvMetaRef.current && mkvMetaRef.current.audioTracks.length > 0) {
+      for (const t of mkvMetaRef.current.audioTracks) {
+        const id = `mkv-audio-${t.trackNumber}`;
+        opts.push({
+          id,
+          label: t.displayLabel,
+          lang: t.badge,
+          active: activeAudioIdRef.current === id,
+        });
+      }
+    } else if (audioTracksRef.current.length > 0) {
       for (const t of audioTracksRef.current) {
         const id = `native-${t.index}`;
         opts.push({
@@ -434,6 +586,7 @@ export default function App() {
       opts.push({
         id: ext.id,
         label: ext.label,
+        lang: 'External',
         active: activeAudioIdRef.current === ext.id,
       });
     }
@@ -446,21 +599,52 @@ export default function App() {
     const vid = videoRef.current as ExtendedMediaElement | null;
     const aud = extAudioRef.current;
 
+    if (trackId.startsWith('mkv-audio-')) {
+      if (aud) aud.pause();
+      const trackNum = Number(trackId.replace('mkv-audio-', ''));
+      const meta = mkvMetaRef.current;
+      const engine = mkvEngineRef.current;
+      const track = meta?.audioTracks.find((t) => t.trackNumber === trackNum);
+      if (track && engine && meta) {
+        const defTrack = meta.audioTracks.find((t) => t.isDefault) ?? meta.audioTracks[0];
+        const backend = classifyMkvAudioBackend(track.codecId);
+        const needsEngine =
+          backend === 'eac3-wasm' || backend === 'pcm' || trackNum !== defTrack?.trackNumber;
+
+        if (needsEngine) {
+          if (vid) vid.muted = true;
+          engine.setGain(mutedRef.current ? 0 : volumeRef.current);
+          engine.setAudioDelay(audioDelayRef.current);
+          void engine.selectAudioTrack(trackNum).then((ok) => {
+            if (ok) showOsd(`Audio: ${track.displayLabel} (${track.badge})`);
+          });
+        } else {
+          void engine.selectAudioTrack(null);
+          if (vid) applyVolume(mutedRef.current ? 0 : volumeRef.current, false);
+          showOsd(`Audio: ${track.displayLabel}`);
+        }
+      }
+      setOpenMenu('none');
+      return;
+    }
+
     if (trackId.startsWith('ext-audio-')) {
+      void mkvEngineRef.current?.selectAudioTrack(null);
       const ext = extAudioTracksRef.current.find((t) => t.id === trackId);
       if (vid) vid.muted = true;
       if (aud && ext) {
         if (aud.src !== ext.url) aud.src = ext.url;
         syncExternalAudio(true);
         if (extBoostRef.current) {
-          extBoostRef.current.setLevel(muted ? 0 : volume);
+          extBoostRef.current.setLevel(mutedRef.current ? 0 : volumeRef.current);
         } else {
-          aud.muted = muted;
-          aud.volume = Math.min(1, volume);
+          aud.muted = mutedRef.current;
+          aud.volume = Math.min(1, volumeRef.current);
         }
         showOsd(`Audio: ${ext.label}`);
       }
     } else {
+      void mkvEngineRef.current?.selectAudioTrack(null);
       if (aud) aud.pause();
       const idx = Number(trackId.replace('native-', '')) || 0;
       if (vid?.audioTracks && vid.audioTracks.length > 0) {
@@ -471,7 +655,7 @@ export default function App() {
         syncNativeTracks();
       }
       if (vid) {
-        applyVolume(muted ? 0 : volume, false);
+        applyVolume(mutedRef.current ? 0 : volumeRef.current, false);
       }
       const chosen = buildAudioOptions().find((o) => o.id === trackId);
       showOsd(`Audio: ${chosen?.label ?? 'Original (Embedded)'}`);
@@ -495,6 +679,7 @@ export default function App() {
       const next = Math.round((prev + delta) * 10) / 10;
       audioDelayRef.current = next;
       syncExternalAudio(true);
+      mkvEngineRef.current?.setAudioDelay(next);
       showOsd(`Audio sync ${next >= 0 ? '+' : ''}${next.toFixed(1)}s`);
       return next;
     });
@@ -535,6 +720,7 @@ export default function App() {
           id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           name: file.name,
           url: URL.createObjectURL(file),
+          file,
           size: file.size,
           isAudioOnly: isAudioFile(file),
         });
@@ -665,7 +851,7 @@ export default function App() {
       targetElement: vid,
       video: vid,
       maxVolume: 2,
-      getVolume: () => boostRef.current?.getLevel() ?? (vid.muted ? 0 : vid.volume),
+      getVolume: () => (mutedRef.current ? 0 : volumeRef.current),
       setVolume: (v) => applyVolume(v, false),
       toggleMute: () => toggleMute(),
       togglePlay: () => togglePlay(),
@@ -678,8 +864,7 @@ export default function App() {
       selectAudioTrack: (id) => selectAudioTrackById(id),
       captionObserver: (onChange) => {
         captionListenersRef.current.add(onChange);
-        const parsed = subTracksRef.current.find((t) => t.id === activeSubIdRef.current);
-        onChange(parsed ? findActiveCueText(parsed.cues, vid.currentTime, subDelayRef.current) : '');
+        onChange(getActiveCueTextAt(vid.currentTime));
         return () => {
           captionListenersRef.current.delete(onChange);
         };
@@ -829,7 +1014,10 @@ export default function App() {
   return (
     <div
       class={`fp-player-shell ${activeItem && !hudVisible && !paused ? 'cursor-hidden' : ''}`}
-      onClick={() => setOpenMenu('none')}
+      onClick={() => {
+        mkvEngineRef.current?.resumeAudio();
+        setOpenMenu('none');
+      }}
     >
       {/* Hidden native file pickers */}
       <input
@@ -982,16 +1170,27 @@ export default function App() {
               onPlay={() => {
                 setPaused(false);
                 syncExternalAudio(true);
+                mkvEngineRef.current?.onVideoPlay();
                 wakeHud();
               }}
               onPause={() => {
                 setPaused(true);
                 syncExternalAudio(false);
+                mkvEngineRef.current?.onVideoPause();
                 setHudVisible(true);
               }}
-              onSeeked={() => syncExternalAudio(true)}
-              onRateChange={() => syncExternalAudio(false)}
+              onWaiting={() => mkvEngineRef.current?.onVideoPause()}
+              onPlaying={() => mkvEngineRef.current?.onVideoPlay()}
+              onSeeked={() => {
+                syncExternalAudio(true);
+                mkvEngineRef.current?.onVideoSeeked();
+              }}
+              onRateChange={() => {
+                syncExternalAudio(false);
+                mkvEngineRef.current?.onVideoRateChange();
+              }}
               onEnded={() => {
+                mkvEngineRef.current?.onVideoPause();
                 if (!loop && activeIndex + 1 < playlist.length) {
                   playIndex(activeIndex + 1);
                 }
@@ -1248,7 +1447,7 @@ export default function App() {
                   <div class="fp-menu-anchor">
                     <button
                       type="button"
-                      class={`fp-icon-btn ${openMenu === 'audio' || isUsingExternalAudio() ? 'active' : ''}`}
+                      class={`fp-icon-btn ${openMenu === 'audio' || isUsingExternalAudio() || (mkvMeta && mkvMeta.audioTracks.length > 1) ? 'active' : ''}`}
                       aria-label="Audio tracks"
                       title="Audio tracks & sync (B to cycle)"
                       onClick={() => setOpenMenu((m) => (m === 'audio' ? 'none' : 'audio'))}
@@ -1274,9 +1473,10 @@ export default function App() {
                               <span class="fp-menu-dot" />
                               <span class="label">{track.label}</span>
                             </span>
+                            {track.lang && <span class="fp-menu-badge">{track.lang}</span>}
                           </button>
                         ))}
-                        {isUsingExternalAudio() && (
+                        {(isUsingExternalAudio() || isUsingMkvAudio()) && (
                           <>
                             <div class="fp-menu-divider" />
                             <div class="fp-delay-row">
@@ -1292,6 +1492,7 @@ export default function App() {
                                     setAudioDelay(0);
                                     audioDelayRef.current = 0;
                                     syncExternalAudio(true);
+                                    mkvEngineRef.current?.setAudioDelay(0);
                                     showOsd('Audio sync 0.0s');
                                   }}
                                 >
@@ -1317,9 +1518,9 @@ export default function App() {
                             <span class="label">+ Load audio track (.mp3 / .m4a)…</span>
                           </span>
                         </button>
-                        {audioTracks.length <= 1 && (
+                        {!mkvMeta && audioTracks.length <= 1 && (
                           <div class="fp-popover-note">
-                            Multi-audio MKV/MP4? Enable browser Experimental Web Platform Features, or load an external audio track above.
+                            MKV multi-audio & Dolby E-AC-3 tracks are detected automatically. For MP4 multi-audio, load an external track above.
                           </div>
                         )}
                       </div>
@@ -1343,7 +1544,7 @@ export default function App() {
                     {openMenu === 'subs' && (
                       <div class="fp-popover">
                         <div class="fp-popover-title">
-                          Subtitles ({subTracks.length + nativeSubCount})
+                          Subtitles ({subtitleOptions.length})
                         </div>
                         <button
                           type="button"
@@ -1372,6 +1573,7 @@ export default function App() {
                               <span class="fp-menu-dot" />
                               <span class="label">{track.label}</span>
                             </span>
+                            {track.lang && <span class="fp-menu-badge">{track.lang}</span>}
                           </button>
                         ))}
                         <div class="fp-menu-divider" />
