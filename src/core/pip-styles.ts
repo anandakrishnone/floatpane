@@ -781,7 +781,7 @@ html, body {
   height: 3px;
   background: var(--fp-mini-rail-track);
   overflow: hidden;
-  transition: height 110ms ease;
+  transition: height 160ms var(--fp-ease-out);
 }
 
 .fp-mini-rail:hover:not([aria-disabled="true"]) .fp-mini-rail-track {
@@ -812,10 +812,10 @@ export const HOST_PLACEHOLDER_STYLES = `
   justify-content: center;
   gap: 6px;
   box-sizing: border-box;
-  border-radius: 12px;
-  border: 1px dashed rgba(255, 255, 255, 0.22);
-  background: #101218;
-  color: #f4f6fa;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: #0c0c0f;
+  color: #f4f4f5;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
   font-size: 12.5px;
   padding: 16px;
