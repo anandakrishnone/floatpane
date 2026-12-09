@@ -85,6 +85,7 @@ export interface AdapterContext {
   settings: FloatPaneSettings;
   siteConfig: EffectiveSiteConfig;
   presetId?: string;
+  onUpdateSiteOverride?: (patch: Partial<import('./settings').SiteOverride>) => void | Promise<void>;
 }
 
 export interface AdapterSession {
@@ -111,6 +112,7 @@ export interface AdapterSession {
   selectSubtitleTrack?: (trackId: string | null) => void;
   audioTracks?: () => AudioTrackOption[];
   selectAudioTrack?: (trackId: string) => void;
+  observeActiveVideo?: (onVideoChange: (video: HTMLVideoElement) => void) => () => void;
   defaultSize?: WindowSize;
   drmProtected?: boolean;
   preservePageStyles?: boolean;
