@@ -7,6 +7,9 @@ describe('AdapterRegistry', () => {
 
   const cases: Array<[string, string]> = [
     ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'youtube'],
+    ['https://www.youtube.com/shorts/abc123XYZ', 'shorts'],
+    ['https://www.instagram.com/reels/C8xYz123/', 'shorts'],
+    ['https://www.instagram.com/reel/C8xYz123/', 'shorts'],
     ['https://music.youtube.com/watch?v=abc123', 'music'],
     ['https://open.spotify.com/track/123', 'music'],
     ['https://www.netflix.com/watch/80100172', 'ott'],
