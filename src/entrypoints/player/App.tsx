@@ -1386,7 +1386,7 @@ export default function App() {
 
       <div
         ref={stageRef}
-        class={`fp-stage ${hudVisible || paused || openMenu !== 'none' ? 'hud-visible' : ''}`}
+        class={`fp-stage ${hudVisible || paused || floating || openMenu !== 'none' ? 'hud-visible' : ''}`}
         onMouseMove={wakeHud}
         onWheel={(e) => {
           if (!activeItem) return;
@@ -1608,7 +1608,7 @@ export default function App() {
             {floating && (
               <div class="fp-pip-placeholder" onClick={() => void closeFramelessPiP()}>
                 <strong>Playing in Picture-in-Picture</strong>
-                <span>Click to return to this tab</span>
+                <span>Click anywhere to return</span>
               </div>
             )}
 
