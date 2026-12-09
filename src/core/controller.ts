@@ -28,6 +28,7 @@ import { AutoPiPManager } from './auto-pip';
 import { detectCapabilities } from './capabilities';
 import { DocumentPiPEngine } from './document-pip';
 import { ElementPicker } from './element-picker';
+import { ShortsOverlayPill } from './shorts-overlay';
 import { SpaWatcher } from './spa-watcher';
 import { findAllVideos, findBestVideo } from './video-finder';
 import { VideoPiPEngine } from './video-pip';
@@ -45,6 +46,7 @@ export class FloatPaneController {
   private readonly picker: ElementPicker;
   private readonly autoPiP: AutoPiPManager;
   private readonly shortsScroller: ShortsAutoScroller;
+  private readonly shortsOverlay: ShortsOverlayPill;
   private readonly spaWatcher: SpaWatcher;
 
   private settings: FloatPaneSettings = structuredClone(DEFAULT_SETTINGS);
@@ -80,9 +82,19 @@ export class FloatPaneController {
         findActiveShortVideo(doc, win, detectShortsPlatform(new URL(win.location.href))),
       () => detectShortsPlatform(new URL(win.location.href)),
     );
+    this.shortsOverlay = new ShortsOverlayPill(doc, {
+      onTogglePiP: () => {
+        void this.togglePiP();
+      },
+      onToggleAutoScroll: (next) => {
+        const hostname = new URL(this.win.location.href).hostname;
+        void this.updateOverride(hostname, { autoScroll: next });
+      },
+    });
     this.spaWatcher = new SpaWatcher(win, doc, () => {
       this.syncAutoPiP();
       this.syncAutoScroll();
+      this.syncShortsOverlay();
     });
   }
 
@@ -92,11 +104,13 @@ export class FloatPaneController {
       this.settings = next;
       this.syncAutoPiP();
       this.syncAutoScroll();
+      this.syncShortsOverlay();
     });
     this.spaWatcher.start();
     this.doc.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.syncAutoPiP();
     this.syncAutoScroll();
+    this.syncShortsOverlay();
   }
 
   destroy(): void {
@@ -106,6 +120,7 @@ export class FloatPaneController {
     void this.videoPiP.close();
     this.autoPiP.disable();
     this.shortsScroller.stop();
+    this.shortsOverlay.unmount();
     this.spaWatcher.stop();
     this.unwatchSettings?.();
     this.unwatchSettings = null;
@@ -345,6 +360,7 @@ export class FloatPaneController {
       settings: this.settings,
       siteConfig: effectiveSiteConfig,
       presetId,
+      getSiteConfig: () => resolveSiteConfig(this.settings, url.hostname),
       onUpdateSiteOverride: (patch) => this.updateOverride(url.hostname, patch),
     });
 
@@ -433,6 +449,7 @@ export class FloatPaneController {
     this.settings = await updateSiteOverride(hostname, override);
     this.syncAutoPiP();
     this.syncAutoScroll();
+    this.syncShortsOverlay();
   }
 
   private async openSession(
@@ -536,6 +553,18 @@ export class FloatPaneController {
     this.shortsScroller.setEnabled(active);
   }
 
+  private syncShortsOverlay(): void {
+    const url = new URL(this.win.location.href);
+    const platform = detectShortsPlatform(url);
+    const siteConfig = resolveSiteConfig(this.settings, url.hostname);
+    this.shortsOverlay.update({
+      platform,
+      enabled: siteConfig.enabled,
+      autoScroll: siteConfig.autoScroll,
+      pipActive: this.currentState.active,
+    });
+  }
+
   private syncAutoPiP(): void {
     const url = new URL(this.win.location.href);
     const siteConfig = resolveSiteConfig(this.settings, url.hostname);
@@ -558,6 +587,7 @@ export class FloatPaneController {
 
   private setState(state: ActivePiPState): void {
     this.currentState = state;
+    this.syncShortsOverlay();
     this.hooks.onStateChange?.(state);
   }
 }
