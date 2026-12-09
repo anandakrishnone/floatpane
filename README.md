@@ -8,17 +8,17 @@
 
 <br />
 
-**Universal Picture-in-Picture and floating widget extension for every website.**
+**Universal Picture-in-Picture, floating widget, and local MKV player extension for every website.**
 
-<sub>206 kB production bundle &nbsp;·&nbsp; Chrome, Edge, Brave, Arc &amp; Firefox &nbsp;·&nbsp; 100% local, zero telemetry</sub>
-
-<br />
-
-<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-MIT-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/license-MIT-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/license-MIT-101114?style=flat&amp;labelColor=F4F5F7" alt="MIT License" /></picture></a>&nbsp;<a href="#install"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/browsers-Chrome%20%7C%20Firefox-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/browsers-Chrome%20%7C%20Firefox-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/browsers-Chrome%20%7C%20Firefox-101114?style=flat&amp;labelColor=F4F5F7" alt="Supported browsers" /></picture></a>&nbsp;<a href="#build"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/bundle-206%20kB-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/bundle-206%20kB-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/bundle-206%20kB-101114?style=flat&amp;labelColor=F4F5F7" alt="Bundle size 206 kB" /></picture></a>&nbsp;<a href="https://github.com/anandakrishnone/floatpane/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/stars/anandakrishnone/floatpane?style=flat&amp;label=stars&amp;labelColor=0B0C0F&amp;color=181A1F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/stars/anandakrishnone/floatpane?style=flat&amp;label=stars&amp;labelColor=F4F5F7&amp;color=101114" /><img src="https://img.shields.io/github/stars/anandakrishnone/floatpane?style=flat&amp;label=stars&amp;labelColor=F4F5F7&amp;color=101114" alt="GitHub stars" /></picture></a>
+<sub>310 kB zipped &nbsp;·&nbsp; Chrome, Edge, Brave, Arc &amp; Firefox &nbsp;·&nbsp; Offline MKV &amp; Dolby E-AC-3 &nbsp;·&nbsp; Zero telemetry</sub>
 
 <br />
 
-[Install](#install)&nbsp;·&nbsp;[Capabilities](#capabilities)&nbsp;·&nbsp;[Supported Sites](#supported-sites)&nbsp;·&nbsp;[Architecture](#architecture)&nbsp;·&nbsp;[Shortcuts](#shortcuts)&nbsp;·&nbsp;[Build](#build)
+<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-MIT-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/license-MIT-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/license-MIT-101114?style=flat&amp;labelColor=F4F5F7" alt="MIT License" /></picture></a>&nbsp;<a href="#install"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/browsers-Chrome%20%7C%20Edge%20%7C%20Firefox-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/browsers-Chrome%20%7C%20Edge%20%7C%20Firefox-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/browsers-Chrome%20%7C%20Edge%20%7C%20Firefox-101114?style=flat&amp;labelColor=F4F5F7" alt="Supported browsers" /></picture></a>&nbsp;<a href="#build"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/zip-310%20kB-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/zip-310%20kB-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/zip-310%20kB-101114?style=flat&amp;labelColor=F4F5F7" alt="Zipped bundle 310 kB" /></picture></a>&nbsp;<a href="https://github.com/anandakrishnone/floatpane/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/stars/anandakrishnone/floatpane?style=flat&amp;label=stars&amp;labelColor=0B0C0F&amp;color=181A1F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/stars/anandakrishnone/floatpane?style=flat&amp;label=stars&amp;labelColor=F4F5F7&amp;color=101114" /><img src="https://img.shields.io/github/stars/anandakrishnone/floatpane?style=flat&amp;label=stars&amp;labelColor=F4F5F7&amp;color=101114" alt="GitHub stars" /></picture></a>
+
+<br />
+
+[Install](#install)&nbsp;·&nbsp;[Capabilities](#capabilities)&nbsp;·&nbsp;[Supported Sites](#supported-sites)&nbsp;·&nbsp;[Local Player](#local-media-player)&nbsp;·&nbsp;[Architecture](#architecture)&nbsp;·&nbsp;[Shortcuts](#shortcuts)&nbsp;·&nbsp;[Build](#build)
 
 <br />
 
@@ -71,7 +71,7 @@ Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, a
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/features-grid-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset=".github/assets/features-grid-light.svg" />
-    <img src=".github/assets/features-grid-light.svg" alt="Six FloatPane capabilities: Frameless Video PiP, Whisper Element Picker, Slim Music Strip, Chapters and Live Chat, Auto-PiP and Iframes, and 100% Local 206 kB bundle" width="100%" />
+    <img src=".github/assets/features-grid-light.svg" alt="Six FloatPane capabilities: Frameless Video PiP, Whisper Element Picker, Slim Music Strip, Chapters and Live Chat, Auto-PiP and Iframes, and Local MKV Player with Dolby E-AC-3" width="100%" />
   </picture>
 </div>
 
@@ -96,16 +96,28 @@ Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, a
   </picture>
 </div>
 
-**All six site enhancements activate automatically with zero setup** on top of the universal video engine:
+**All seven site enhancements activate automatically with zero setup** on top of the universal video engine:
 
 | Site Group | Automatic Behavior |
 | :--- | :--- |
-| **YouTube** | Chapters on scrubber, speed presets, mirrored captions, Skip Ad, playlist prev/next, Live Chat and Comments pop-out. |
+| **YouTube** | Frameless video PiP by default, plus chapters on scrubber, speed presets, mirrored captions, Skip Ad, playlist prev/next, Live Chat and Comments pop-out. |
+| **YouTube Shorts &amp; Instagram Reels** | 0px-bar Frameless portrait PiP with Media Session prev/next navigation, live clip handoff, and loop-aware Auto-Scroll toggle switch. |
 | **Netflix, Prime Video, JioHotstar &amp; ZEE5** | DRM-safe frameless playback by default, exact provider detection (`netflix.com`, `primevideo.com`, `jiohotstar.com`, `hotstar.com`, `jiocinema.com`, `zee5.com`), toggleable Document PiP with live mirrored subtitles, Skip Intro, and Next Episode controls. |
 | **Google Meet, Zoom Web &amp; Teams** | Floating call video with live Mic, Camera, Raise Hand, and Leave Call bindings. |
 | **Twitch &amp; Kick** | Floating live stream paired with a toggleable Live Chat side drawer and Clip action. |
 | **Spotify Web &amp; YouTube Music** | Headerless `380 x 80` Slim Floating Music Strip with album art, transport, active Like heart, and interactive progress hairline. |
 | **ChatGPT, Claude, Gemini, GitHub &amp; Docs** | One-click panel presets plus the Whisper Element Picker (`Alt+Shift+P`) to float any DOM region on any site. |
+
+---
+
+## Local Media Player
+
+Open the built-in local player directly from the popup header (`Play` icon) to drop any local `.mkv`, `.mp4`, `.webm`, `.mov`, `.mp3`, or `.flac` file right into your browser:
+
+- **Streaming Matroska (MKV) multi-audio:** Random-access EBML demuxer (`Blob.slice`) discovers all embedded audio and subtitle tracks in milliseconds even on multi-gigabyte files.
+- **In-browser Dolby Digital Plus (`E-AC-3` / `AC-3`):** Lazy-loaded WASM decoder plays 2.0, 5.1, and 7.1 Dolby tracks directly in Chrome, Edge, Brave, and Firefox alongside WebCodecs (`AAC`, `Opus`, `Vorbis`, `MP3`, `FLAC`) and `PCM`, plus synced external audio tracks.
+- **Embedded &amp; external subtitles:** Auto-extracts embedded MKV `SRT`/`ASS` tracks and supports external `.srt`, `.vtt`, and `.ass` files with `±0.5s` sync delay and live subtitle mirroring in **Frameless PiP**.
+- **0–200% volume boost &amp; clean HUD:** Web Audio soft-limited gain up to 200%, pointer-capture drag scrubbing, speed/aspect/loop controls, frame PNG capture (`S`), and Frameless Picture-in-Picture (`P`).
 
 ---
 
@@ -127,10 +139,10 @@ The top-frame coordinator (`content.ts`) pairs with an all-frames `frame-scout.c
 ```text
 src/
 ├── types/        # Adapter contracts, settings schema, runtime messages, Document PiP types
-├── shared/       # WXT storage helpers, Shadow DOM & CSS sync utils, timecodes
+├── shared/       # WXT storage, streaming MKV demuxer & E-AC-3 audio engine, subtitles, audio boost, CSS sync
 ├── core/         # Video scorer, Video PiP, Document PiP, SVG icons, Whisper Picker, Auto-PiP, SPA watcher
-├── adapters/     # AdapterRegistry + YouTube, OTT, Meetings, Live Streams, Music, Productivity, Universal
-└── entrypoints/  # MV3/MV2 background worker, content coordinator, iframe scout, Preact Popup & Options
+├── adapters/     # AdapterRegistry + YouTube, Shorts/Reels, OTT, Meetings, Live Streams, Music, Productivity, Universal
+└── entrypoints/  # MV3/MV2 background worker, content coordinator, iframe scout, Popup, Options & Local Player
 ```
 
 </details>
@@ -147,6 +159,7 @@ src/
 | Play / Pause inside Document PiP | `Space` or `K` | `Space` or `K` |
 | Seek back / forward (`5s`–`30s`) | `←` / `→` | `←` / `→` |
 | Mute / Return to tab | `M` / `Esc` | `M` / `Esc` |
+| Local Player: Open / Audio / Subtitles / PiP | `⌘ O` / `B` / `V` / `P` | `Ctrl+O` / `B` / `V` / `P` |
 
 Customize browser shortcuts anytime at `chrome://extensions/shortcuts`.
 
@@ -167,7 +180,7 @@ pnpm install        # Install dependencies and prepare WXT types
 pnpm dev            # Chrome / Chromium dev build with HMR
 pnpm dev:firefox    # Firefox dev build
 pnpm compile        # Strict TypeScript check (tsc --noEmit)
-pnpm test           # Run 9 Vitest unit & component suites (49 tests)
+pnpm test           # Run 13 Vitest unit & component suites (64 tests)
 pnpm build          # Production Chrome MV3 bundle (.output/chrome-mv3)
 pnpm build:firefox  # Production Firefox MV2 bundle (.output/firefox-mv2)
 pnpm zip            # Package Chrome Web Store submission ZIP
