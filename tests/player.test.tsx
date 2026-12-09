@@ -92,4 +92,97 @@ describe('Local Media Player (VLC mode)', () => {
       URL.revokeObjectURL = origRevoke;
     }
   });
+
+  it('auto-resumes saved playback position locally and handles J/L, 0-9, C, and frame-step shortcuts', async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:local-resume');
+    URL.revokeObjectURL = vi.fn();
+    window.localStorage.clear();
+
+    try {
+      const videoFile = new File(['video-bytes-12345'], 'Episode02.mp4', { type: 'video/mp4' });
+      const subFile = new File(
+        ['1\n00:00:00,000 --> 00:10:00,000\nResumed subtitle cue\n'],
+        'English.srt',
+        { type: 'text/plain' },
+      );
+      Object.defineProperty(subFile, 'text', {
+        value: async () => '1\n00:00:00,000 --> 00:10:00,000\nResumed subtitle cue\n',
+        configurable: true,
+      });
+
+      window.localStorage.setItem(
+        'floatpane:resume:v1',
+        JSON.stringify({ [`${videoFile.name}:${videoFile.size}`]: { time: 125, updatedAt: Date.now() } }),
+      );
+
+      const { container, unmount } = render(<PlayerApp />);
+      const mediaInput = container.querySelectorAll('input[type="file"]')[0] as HTMLInputElement;
+      Object.defineProperty(mediaInput, 'files', { value: [videoFile, subFile], configurable: true });
+      fireEvent.change(mediaInput);
+
+      await waitFor(() => {
+        expect(screen.getByText('Episode02.mp4')).toBeInTheDocument();
+      });
+
+      const videoEl = container.querySelector('video') as HTMLVideoElement;
+      Object.defineProperty(videoEl, 'duration', { value: 600, writable: true, configurable: true });
+      Object.defineProperty(videoEl, 'currentTime', { value: 0, writable: true, configurable: true });
+      fireEvent.loadedMetadata(videoEl);
+
+      expect(videoEl.currentTime).toBe(125);
+      await waitFor(() => {
+        expect(screen.getByText(/Resumed at 2:05/)).toBeInTheDocument();
+      });
+
+      // J / L seek by configured seekSeconds (default 10s)
+      fireEvent.keyDown(window, { key: 'l' });
+      expect(videoEl.currentTime).toBe(135);
+      fireEvent.keyDown(window, { key: 'j' });
+      expect(videoEl.currentTime).toBe(125);
+
+      // 0 restarts to 0:00, 5 jumps to 50% (300s)
+      fireEvent.keyDown(window, { key: '5' });
+      expect(videoEl.currentTime).toBe(300);
+      fireEvent.keyDown(window, { key: '0' });
+      expect(videoEl.currentTime).toBe(0);
+
+      // Frame-step while paused with '.' and ','
+      Object.defineProperty(videoEl, 'paused', { value: true, writable: true, configurable: true });
+      fireEvent.keyDown(window, { key: '.' });
+      expect(videoEl.currentTime).toBeCloseTo(1 / 24, 4);
+      fireEvent.keyDown(window, { key: ',' });
+      expect(videoEl.currentTime).toBeCloseTo(0, 4);
+
+      // C cycles subtitle tracks Off and back On
+      fireEvent.timeUpdate(videoEl);
+      await waitFor(() => {
+        expect(screen.getByText('Resumed subtitle cue')).toBeInTheDocument();
+      });
+      fireEvent.keyDown(window, { key: 'c' });
+      await waitFor(() => {
+        expect(screen.queryByText('Resumed subtitle cue')).not.toBeInTheDocument();
+      });
+
+      // Pausing saves updated resume position into localStorage
+      videoEl.currentTime = 240;
+      fireEvent.pause(videoEl);
+      const saved = JSON.parse(window.localStorage.getItem('floatpane:resume:v1') ?? '{}') as Record<
+        string,
+        { time: number }
+      >;
+      expect(saved[`${videoFile.name}:${videoFile.size}`]?.time).toBe(240);
+
+      unmount();
+    } finally {
+      window.localStorage.clear();
+      pauseSpy.mockRestore();
+      playSpy.mockRestore();
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
 });
