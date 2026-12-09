@@ -53,7 +53,9 @@ function readSpotifySnapshot(doc: Document): TrackSnapshot | null {
 function readYtMusicSnapshot(doc: Document): TrackSnapshot | null {
   const titleEl = queryFirst(doc, ['ytmusic-player-bar .title', '.content-info-wrapper .title']);
   const artistEl = queryFirst(doc, [
+    'ytmusic-player-bar .subtitle',
     'ytmusic-player-bar .byline',
+    '.content-info-wrapper .subtitle',
     '.content-info-wrapper .byline',
   ]);
   const artEl = queryFirst<HTMLImageElement>(doc, [
@@ -61,6 +63,7 @@ function readYtMusicSnapshot(doc: Document): TrackSnapshot | null {
     'ytmusic-player-bar img',
   ]);
   const playBtn = queryFirst<HTMLElement>(doc, ['#play-pause-button', 'ytmusic-player-bar .play-pause-button']);
+  const playInner = playBtn?.querySelector<HTMLElement>('button') ?? playBtn;
   const timeInfo = getTextTrimmed(doc.querySelector('.time-info'));
   const [curRaw, durRaw] = timeInfo.split('/').map((s) => s.trim());
 
@@ -71,9 +74,12 @@ function readYtMusicSnapshot(doc: Document): TrackSnapshot | null {
 
   if (!title && !playBtn) return null;
 
-  const isPlaying = Boolean(
-    playBtn && /pause/i.test(playBtn.getAttribute('aria-label') ?? playBtn.getAttribute('title') ?? ''),
-  );
+  const playLabel =
+    playInner?.getAttribute('aria-label') ??
+    playBtn?.getAttribute('aria-label') ??
+    playBtn?.getAttribute('title') ??
+    '';
+  const isPlaying = /pause/i.test(playLabel);
 
   return {
     title: title || 'YouTube Music',
@@ -193,7 +199,12 @@ export const musicAdapter: SiteAdapter = {
       const prevBtn = queryFirst<HTMLElement>(ctx.doc, ['.previous-button', 'tp-yt-paper-icon-button.previous-button']);
       const playBtn = queryFirst<HTMLElement>(ctx.doc, ['#play-pause-button', '.play-pause-button']);
       const nextBtn = queryFirst<HTMLElement>(ctx.doc, ['.next-button', 'tp-yt-paper-icon-button.next-button']);
-      const likeBtn = queryFirst<HTMLElement>(ctx.doc, ['ytmusic-like-button-renderer .like']);
+      const likeBtn = queryFirst<HTMLElement>(ctx.doc, [
+        'ytmusic-player-bar ytmusic-like-button-renderer #button-shape-like button',
+        'ytmusic-like-button-renderer #button-shape-like button',
+        'ytmusic-like-button-renderer button[aria-label*="Like" i]',
+        'ytmusic-like-button-renderer .like',
+      ]);
       const ytLiked = Boolean(
         likeBtn &&
           (likeBtn.getAttribute('aria-pressed') === 'true' ||
