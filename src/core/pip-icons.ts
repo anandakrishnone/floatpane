@@ -24,7 +24,10 @@ export type PiPIconName =
   | 'heart'
   | 'heartFilled'
   | 'musicNote'
-  | 'audioTrack';
+  | 'audioTrack'
+  | 'autoScroll'
+  | 'up'
+  | 'down';
 
 interface SvgNodeSpec {
   tag: 'path' | 'rect' | 'circle' | 'line';
@@ -202,6 +205,23 @@ const ICON_SPECS: Record<PiPIconName, { filled?: boolean; nodes: SvgNodeSpec[] }
       { tag: 'path', attrs: { d: 'M3 10.5V8a5 5 0 0 1 10 0v2.5' } },
       { tag: 'rect', attrs: { x: '2', y: '9.5', width: '2.5', height: '4', rx: '1' } },
       { tag: 'rect', attrs: { x: '11.5', y: '9.5', width: '2.5', height: '4', rx: '1' } },
+    ],
+  },
+  autoScroll: {
+    nodes: [
+      { tag: 'path', attrs: { d: 'M8 2.6v9.8' } },
+      { tag: 'path', attrs: { d: 'm5.2 9.8 2.8 2.8 2.8-2.8' } },
+      { tag: 'path', attrs: { d: 'M4 13.8h8' } },
+    ],
+  },
+  up: {
+    nodes: [
+      { tag: 'path', attrs: { d: 'm4 10 4-4 4 4' } },
+    ],
+  },
+  down: {
+    nodes: [
+      { tag: 'path', attrs: { d: 'm4 6 4 4 4-4' } },
     ],
   },
 };
