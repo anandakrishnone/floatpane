@@ -445,6 +445,7 @@ export class FloatPaneController {
       session.presentation === 'video-pip-only' ||
       (preferredMode === 'video' &&
         session.adapterId !== 'ott' &&
+        session.adapterId !== 'shorts' &&
         session.presentation === 'reparent-video' &&
         Boolean(session.video));
 
