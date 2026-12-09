@@ -1,0 +1,119 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  detectShortsPlatform,
+  ShortsAutoScroller,
+  shortsAdapter,
+} from '../src/adapters/shorts';
+import { DEFAULT_SETTINGS, resolveSiteConfig } from '../src/types/settings';
+
+function mountShortVideo(duration = 15, currentTime = 2): HTMLVideoElement {
+  const video = document.createElement('video');
+  video.src = 'https://example.com/short.mp4';
+  Object.defineProperty(video, 'readyState', { value: 4, configurable: true });
+  Object.defineProperty(video, 'paused', { value: false, configurable: true });
+  Object.defineProperty(video, 'duration', { value: duration, configurable: true });
+  Object.defineProperty(video, 'currentTime', {
+    value: currentTime,
+    writable: true,
+    configurable: true,
+  });
+  vi.spyOn(video, 'getBoundingClientRect').mockReturnValue({
+    width: 360,
+    height: 640,
+    left: 200,
+    top: 40,
+    right: 560,
+    bottom: 680,
+    x: 200,
+    y: 40,
+    toJSON: () => ({}),
+  } as DOMRect);
+  document.body.appendChild(video);
+  return video;
+}
+
+describe('Shorts & Reels Adapter', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.useRealTimers();
+  });
+
+  it('detects YouTube Shorts and Instagram Reels URLs without colliding with standard watch pages', () => {
+    expect(detectShortsPlatform(new URL('https://www.youtube.com/shorts/abc123'))).toBe(
+      'youtube-shorts',
+    );
+    expect(detectShortsPlatform(new URL('https://www.instagram.com/reels/xyz/'))).toBe(
+      'instagram-reels',
+    );
+    expect(detectShortsPlatform(new URL('https://www.instagram.com/reel/xyz/'))).toBe(
+      'instagram-reels',
+    );
+    expect(detectShortsPlatform(new URL('https://www.youtube.com/watch?v=abc123'))).toBeNull();
+  });
+
+  it('creates a vertical 9:16 session with Prev, Next, and persisted Auto-Scroll toggle', async () => {
+    document.body.innerHTML = `
+      <ytd-reel-video-renderer is-active>
+        <h2 class="title"><yt-formatted-string>Coding Setup Short</yt-formatted-string></h2>
+      </ytd-reel-video-renderer>
+      <div id="navigation-button-down"><button aria-label="Next video">Next</button></div>
+      <div id="navigation-button-up"><button aria-label="Previous video">Prev</button></div>
+    `;
+    const renderer = document.querySelector('ytd-reel-video-renderer')!;
+    const vid = mountShortVideo();
+    renderer.appendChild(vid);
+
+    const nextClick = vi.fn();
+    document.querySelector('#navigation-button-down button')?.addEventListener('click', nextClick);
+    const onOverride = vi.fn();
+
+    const url = new URL('https://www.youtube.com/shorts/abc123');
+    const session = shortsAdapter.createSession({
+      doc: document,
+      win: window,
+      url,
+      settings: DEFAULT_SETTINGS,
+      siteConfig: resolveSiteConfig(DEFAULT_SETTINGS, url.hostname),
+      onUpdateSiteOverride: onOverride,
+    });
+
+    expect(session).not.toBeNull();
+    expect(session?.defaultSize).toEqual({ width: 320, height: 568 });
+    expect(session?.title).toBe('Coding Setup Short');
+
+    const actions = session?.actions?.() ?? [];
+    expect(actions.map((a) => a.id)).toEqual(['prev-short', 'next-short', 'auto-scroll']);
+
+    await actions.find((a) => a.id === 'next-short')?.run();
+    expect(nextClick).toHaveBeenCalledTimes(1);
+
+    await actions.find((a) => a.id === 'auto-scroll')?.run();
+    expect(onOverride).toHaveBeenCalledWith({ autoScroll: true });
+    expect(session?.actions?.().find((a) => a.id === 'auto-scroll')?.active).toBe(true);
+  });
+
+  it('ShortsAutoScroller advances automatically when a looping Short nears the end', () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `<div id="navigation-button-down"><button aria-label="Next video">Next</button></div>`;
+    const nextClick = vi.fn();
+    document.querySelector('#navigation-button-down button')?.addEventListener('click', nextClick);
+
+    const video = mountShortVideo(15, 14.8);
+    const scroller = new ShortsAutoScroller(
+      document,
+      window,
+      () => video,
+      () => 'youtube-shorts',
+    );
+    scroller.setEnabled(true);
+
+    vi.advanceTimersByTime(300);
+    expect(nextClick).toHaveBeenCalledTimes(1);
+
+    // Debounce prevents double-skipping immediately
+    vi.advanceTimersByTime(300);
+    expect(nextClick).toHaveBeenCalledTimes(1);
+
+    scroller.stop();
+  });
+});
