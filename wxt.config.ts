@@ -48,6 +48,7 @@ export default defineConfig({
     },
     ...(browser === 'firefox'
       ? {
+          content_security_policy: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
           browser_specific_settings: {
             gecko: {
               id: 'floatpane@anandakrishnone.github.io',
@@ -58,6 +59,10 @@ export default defineConfig({
             },
           },
         }
-      : {}),
+      : {
+          content_security_policy: {
+            extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+          },
+        }),
   }),
 });
