@@ -57,6 +57,22 @@ describe('Local Media Player (VLC mode)', () => {
       await waitFor(() => {
         expect(screen.queryByText('Testing live SRT subtitles!')).not.toBeInTheDocument();
       });
+
+      // Open Audio Tracks menu, load an external audio track, and switch back to Original
+      fireEvent.click(screen.getByRole('button', { name: 'Audio tracks' }));
+      expect(screen.getByText('Original (Embedded)')).toBeInTheDocument();
+
+      const audioInput = fileInputs[2] as HTMLInputElement;
+      const dubFile = new File(['audio-bytes'], 'Tamil_Dub.m4a', { type: 'audio/mp4' });
+      Object.defineProperty(audioInput, 'files', { value: [dubFile], configurable: true });
+      fireEvent.change(audioInput);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Audio tracks' }));
+      await waitFor(() => {
+        expect(screen.getByText('Tamil_Dub')).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByText('Original (Embedded)'));
+
       unmount();
     } finally {
       URL.createObjectURL = origCreate;
