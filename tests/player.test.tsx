@@ -6,6 +6,8 @@ describe('Local Media Player (VLC mode)', () => {
   it('opens local media files, loads .srt subtitle tracks, switches tracks, and boosts volume to 200%', async () => {
     const origCreate = URL.createObjectURL;
     const origRevoke = URL.revokeObjectURL;
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     URL.createObjectURL = vi.fn().mockReturnValue('blob:local-demo');
     URL.revokeObjectURL = vi.fn();
 
@@ -73,8 +75,19 @@ describe('Local Media Player (VLC mode)', () => {
       });
       fireEvent.click(screen.getByText('Original (Embedded)'));
 
+      // Open Playback options menu and toggle Loop switch & 16:9 Aspect
+      fireEvent.click(screen.getByRole('button', { name: 'Playback options' }));
+      const loopSwitch = screen.getByRole('switch', { name: 'Loop playback' });
+      expect(loopSwitch).toHaveAttribute('aria-checked', 'false');
+      fireEvent.click(loopSwitch);
+      expect(loopSwitch).toHaveAttribute('aria-checked', 'true');
+      fireEvent.click(screen.getByText('16:9'));
+      expect(videoEl.className).toContain('fit-16-9');
+
       unmount();
     } finally {
+      pauseSpy.mockRestore();
+      playSpy.mockRestore();
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
     }
