@@ -8,10 +8,10 @@ export default defineConfig({
     plugins: [preact()],
   }),
   manifest: ({ browser }) => ({
-    name: 'FloatPane — Universal Picture-in-Picture',
+    name: 'FloatPane - Universal Picture-in-Picture',
     short_name: 'FloatPane',
     description:
-      'Universal Picture-in-Picture & floating widget extension with tailored adapters for YouTube, OTT streaming, meetings, live streams, music, and any webpage element.',
+      'Float any video, call, music strip, or picked webpage area in Picture-in-Picture across YouTube, Netflix, JioHotstar, ZEE5 & more.',
     version: '0.1.0',
     permissions: ['storage', 'activeTab'],
     host_permissions: ['<all_urls>'],
@@ -22,7 +22,7 @@ export default defineConfig({
       128: 'icon/128.png',
     },
     action: {
-      default_title: 'FloatPane — Pop out video or element',
+      default_title: 'FloatPane - Pop out video or element',
       default_icon: {
         16: 'icon/16.png',
         32: 'icon/32.png',
