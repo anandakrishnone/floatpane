@@ -90,6 +90,25 @@ function PickAreaDiagram() {
   );
 }
 
+function LocalPlayerIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="2.5" y="4.5" width="19" height="15" rx="3" />
+      <polygon points="10 9 16 12 10 15 10 9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 function SettingsIcon() {
   return (
     <svg
@@ -260,6 +279,12 @@ export default function App() {
     void browser.runtime.openOptionsPage();
   };
 
+  const openLocalPlayer = () => {
+    const url = browser.runtime.getURL('/player.html');
+    void browser.tabs.create({ url });
+    window.close();
+  };
+
   const { status, loading, error, info, favIconUrl } = state;
   const isFloating = Boolean(status?.pip.active);
   const canPop = Boolean(status?.canPopMedia);
@@ -291,9 +316,20 @@ export default function App() {
             </div>
           </div>
         </div>
-        <button type="button" class="fp-gear" aria-label="Settings" title="Settings" onClick={openOptions}>
-          <SettingsIcon />
-        </button>
+        <div class="fp-header-actions">
+          <button
+            type="button"
+            class="fp-icon-action"
+            aria-label="Local Player"
+            title="Open Local Media Player (VLC mode)"
+            onClick={openLocalPlayer}
+          >
+            <LocalPlayerIcon />
+          </button>
+          <button type="button" class="fp-gear" aria-label="Settings" title="Settings" onClick={openOptions}>
+            <SettingsIcon />
+          </button>
+        </div>
       </header>
 
       {progressPct !== null && (
@@ -303,7 +339,15 @@ export default function App() {
       )}
 
       {loading && <div class="fp-notice">Inspecting tab…</div>}
-      {info && <div class="fp-notice">{info}</div>}
+      {info && (
+        <div class="fp-notice-stack">
+          <div class="fp-notice">{info}</div>
+          <button type="button" class="fp-local-cta" onClick={openLocalPlayer}>
+            <LocalPlayerIcon />
+            <span>Open Local Media Player</span>
+          </button>
+        </div>
+      )}
       {error && <div class="fp-notice error">{error}</div>}
 
       {status && (
