@@ -850,7 +850,7 @@ export class DocumentPiPEngine {
 
       const backBtn = pipDoc.createElement('button');
       backBtn.type = 'button';
-      backBtn.className = 'fp-btn';
+      backBtn.className = 'fp-btn fp-btn-seek';
       backBtn.setAttribute('aria-label', `Back ${settings.seekSeconds}s`);
       backBtn.title = `Back ${settings.seekSeconds}s (←)`;
       setButtonIcon(pipDoc, backBtn, 'back10');
@@ -858,7 +858,7 @@ export class DocumentPiPEngine {
 
       const fwdBtn = pipDoc.createElement('button');
       fwdBtn.type = 'button';
-      fwdBtn.className = 'fp-btn';
+      fwdBtn.className = 'fp-btn fp-btn-seek';
       fwdBtn.setAttribute('aria-label', `Forward ${settings.seekSeconds}s`);
       fwdBtn.title = `Forward ${settings.seekSeconds}s (→)`;
       setButtonIcon(pipDoc, fwdBtn, 'fwd10');
