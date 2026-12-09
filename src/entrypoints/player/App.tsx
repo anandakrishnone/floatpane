@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { DocumentPiPEngine } from '../../core/document-pip';
 import { VideoPiPEngine } from '../../core/video-pip';
 import { AudioBoostController } from '../../shared/audio-boost';
 import {
@@ -17,12 +16,7 @@ import {
   type ParsedSubtitleTrack,
 } from '../../shared/subtitles';
 import { clampRate, formatTime } from '../../shared/time';
-import type {
-  AdapterSession,
-  AudioTrackOption,
-  PiPAction,
-  SubtitleTrackOption,
-} from '../../types/adapter';
+import type { AudioTrackOption, SubtitleTrackOption } from '../../types/adapter';
 import { DEFAULT_SETTINGS, type FloatPaneSettings } from '../../types/settings';
 
 interface LocalMediaItem {
@@ -100,11 +94,11 @@ export default function App() {
   const [speed, setSpeed] = useState<number>(1);
   const [loop, setLoop] = useState<boolean>(false);
   const [fitMode, setFitMode] = useState<FitMode>('contain');
-  const [floatingMode, setFloatingMode] = useState<'none' | 'document' | 'video'>('none');
+  const [floating, setFloating] = useState<boolean>(false);
 
   const [hudVisible, setHudVisible] = useState<boolean>(true);
   const [playlistOpen, setPlaylistOpen] = useState<boolean>(false);
-  const [openMenu, setOpenMenu] = useState<'none' | 'subs' | 'audio'>('none');
+  const [openMenu, setOpenMenu] = useState<'none' | 'subs' | 'audio' | 'more'>('none');
   const [draggingFiles, setDraggingFiles] = useState<boolean>(false);
   const [hoverSeek, setHoverSeek] = useState<{ x: number; time: number } | null>(null);
   const [osdText, setOsdText] = useState<string>('');
@@ -120,11 +114,9 @@ export default function App() {
   const boostRef = useRef<AudioBoostController | null>(null);
   const extBoostRef = useRef<AudioBoostController | null>(null);
   const mkvEngineRef = useRef<MkvStreamEngine | null>(null);
-  const docPiPRef = useRef<DocumentPiPEngine | null>(null);
   const videoPiPRef = useRef<VideoPiPEngine | null>(null);
   const hideHudTimer = useRef<number | null>(null);
   const osdTimer = useRef<number | null>(null);
-  const captionListenersRef = useRef<Set<(text: string) => void>>(new Set());
 
   // Keep refs synced for live PiP callbacks
   const subTracksRef = useRef<ParsedSubtitleTrack[]>(subTracks);
@@ -175,14 +167,12 @@ export default function App() {
     }, 2400);
   };
 
-  // Load saved FloatPane settings & initialize PiP engines
+  // Load saved FloatPane settings & initialize Frameless PiP engine
   useEffect(() => {
     void getSettings().then(setSettings).catch(() => undefined);
-    docPiPRef.current = new DocumentPiPEngine(window, document);
     videoPiPRef.current = new VideoPiPEngine(document);
 
     return () => {
-      docPiPRef.current?.close();
       void videoPiPRef.current?.close();
       mkvEngineRef.current?.destroy();
       mkvEngineRef.current = null;
@@ -309,13 +299,6 @@ export default function App() {
     void mkvSubVersion;
     return getActiveCueTextAt(currentTime);
   }, [activeSubId, subTracks, currentTime, subDelay, mkvSubVersion]);
-
-  // Notify floating Document PiP caption observers whenever subtitle cue changes
-  useEffect(() => {
-    for (const cb of captionListenersRef.current) {
-      cb(activeCueText);
-    }
-  }, [activeCueText]);
 
   const isUsingExternalAudio = () => activeAudioIdRef.current.startsWith('ext-audio-');
   const isUsingMkvAudio = () => Boolean(mkvEngineRef.current?.isAudioActive());
@@ -790,16 +773,18 @@ export default function App() {
     showOsd('Frame saved as PNG');
   };
 
-  const closeAnyPiP = async () => {
-    docPiPRef.current?.close();
+  const closeFramelessPiP = async () => {
     await videoPiPRef.current?.close();
-    setFloatingMode('none');
+    setFloating(false);
   };
 
-  const openFramelessPiP = async () => {
+  const toggleFramelessPiP = async () => {
     const vid = videoRef.current;
     if (!vid) return;
-    await closeAnyPiP();
+    if (floating || document.pictureInPictureElement === vid) {
+      await closeFramelessPiP();
+      return;
+    }
     const ok = await videoPiPRef.current?.open(vid, {
       adapterId: 'universal',
       presentation: 'video-pip-only',
@@ -808,83 +793,8 @@ export default function App() {
       seek: (d) => seekBy(d),
     });
     if (ok) {
-      setFloatingMode('video');
-      showOsd('Floating in Frameless PiP');
-    }
-  };
-
-  const openEnhancedDocPiP = async () => {
-    const vid = videoRef.current;
-    if (!vid) return;
-    if (floatingMode !== 'none') {
-      await closeAnyPiP();
-      return;
-    }
-
-    const buildPiPActions = (): PiPAction[] => {
-      const acts: PiPAction[] = [];
-      if (playlistRef.current.length > 1) {
-        acts.push(
-          {
-            id: 'prev',
-            label: 'Previous',
-            icon: '⏮',
-            disabled: activeIndexRef.current <= 0,
-            run: () => playIndex(activeIndexRef.current - 1),
-          },
-          {
-            id: 'next',
-            label: 'Next',
-            icon: '⏭',
-            disabled: activeIndexRef.current >= playlistRef.current.length - 1,
-            run: () => playIndex(activeIndexRef.current + 1),
-          },
-        );
-      }
-      return acts;
-    };
-
-    const session: AdapterSession = {
-      adapterId: 'universal',
-      presentation: 'reparent-video',
-      title: activeItem?.name ?? 'FloatPane Player',
-      targetElement: vid,
-      video: vid,
-      maxVolume: 2,
-      getVolume: () => (mutedRef.current ? 0 : volumeRef.current),
-      setVolume: (v) => applyVolume(v, false),
-      toggleMute: () => toggleMute(),
-      togglePlay: () => togglePlay(),
-      seek: (d) => seekBy(d),
-      setPlaybackRate: (r) => applySpeed(r),
-      actions: buildPiPActions,
-      subtitleTracks: () => buildSubtitleOptions(),
-      selectSubtitleTrack: (id) => selectSubtitleTrack(id),
-      audioTracks: () => buildAudioOptions(),
-      selectAudioTrack: (id) => selectAudioTrackById(id),
-      captionObserver: (onChange) => {
-        captionListenersRef.current.add(onChange);
-        onChange(getActiveCueTextAt(vid.currentTime));
-        return () => {
-          captionListenersRef.current.delete(onChange);
-        };
-      },
-    };
-
-    const opened = await docPiPRef.current?.open({
-      session,
-      settings: settingsRef.current,
-      sizeKey: 'local-player:video',
-      onClose: () => setFloatingMode('none'),
-      onSwitchToVideoPiP: () => {
-        void openFramelessPiP();
-      },
-    });
-
-    if (opened) {
-      setFloatingMode('document');
-    } else {
-      await openFramelessPiP();
+      setFloating(true);
+      showOsd('Picture-in-Picture');
     }
   };
 
@@ -933,7 +843,7 @@ export default function App() {
         toggleFullscreen();
       } else if (k === 'p') {
         e.preventDefault();
-        void openEnhancedDocPiP();
+        void toggleFramelessPiP();
       } else if (k === 'v') {
         e.preventDefault();
         cycleSubtitles();
@@ -968,7 +878,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeItem, volume, speed, floatingMode]);
+  }, [activeItem, volume, speed, floating]);
 
   // Global drag-and-drop listeners
   useEffect(() => {
@@ -1200,7 +1110,7 @@ export default function App() {
                   'Your browser could not decode this file or audio codec (e.g., AC-3/DTS in MKV). Standard H.264/VP9/AV1 with AAC/Opus/MP3 play natively.',
                 );
               }}
-              onLeavePictureInPicture={() => setFloatingMode('none')}
+              onLeavePictureInPicture={() => setFloating(false)}
             />
 
             {activeItem.isAudioOnly && (
@@ -1216,7 +1126,7 @@ export default function App() {
               </div>
             )}
 
-            {/* Top HUD */}
+            {/* Minimal Top HUD */}
             <header class="fp-top-hud" onClick={(e) => e.stopPropagation()}>
               <div class="fp-top-left">
                 <img src="/icon/logo-dark.svg" alt="FloatPane" />
@@ -1227,46 +1137,35 @@ export default function App() {
               <div class="fp-top-right">
                 <button
                   type="button"
-                  class="fp-pill-btn"
+                  class="fp-icon-btn"
+                  aria-label="Open media files"
+                  title="Open files (⌘O)"
                   onClick={() => mediaInputRef.current?.click()}
                 >
-                  + Add Media
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
                 </button>
-                <button
-                  type="button"
-                  class={`fp-pill-btn ${playlistOpen ? 'active' : ''}`}
-                  onClick={() => setPlaylistOpen((v) => !v)}
-                >
-                  Queue ({playlist.length})
-                </button>
-                <button
-                  type="button"
-                  class="fp-pill-btn"
-                  title="Save current frame as PNG (S)"
-                  onClick={captureSnapshot}
-                >
-                  Snapshot
-                </button>
-                <button
-                  type="button"
-                  class="fp-pill-btn"
-                  title="Float in 0px-bar Frameless Native Video PiP"
-                  onClick={() => void openFramelessPiP()}
-                >
-                  Frameless
-                </button>
-                <button
-                  type="button"
-                  class={`fp-pill-btn ${floatingMode !== 'none' ? 'active' : ''}`}
-                  title="Float in Document PiP with volume & subtitle controls (P)"
-                  onClick={() => void openEnhancedDocPiP()}
-                >
-                  {floatingMode !== 'none' ? 'Return to Tab' : 'Float PiP'}
-                </button>
+                {playlist.length > 1 && (
+                  <button
+                    type="button"
+                    class={`fp-icon-btn ${playlistOpen ? 'open' : ''}`}
+                    aria-label="Playlist"
+                    title={`Playlist (${playlist.length})`}
+                    onClick={() => setPlaylistOpen((v) => !v)}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                      <line x1="4" y1="7" x2="20" y2="7" />
+                      <line x1="4" y1="12" x2="20" y2="12" />
+                      <line x1="4" y1="17" x2="14" y2="17" />
+                    </svg>
+                  </button>
+                )}
               </div>
             </header>
 
-            {/* Transient VLC OSD pill */}
+            {/* Transient OSD pill */}
             <div class={`fp-osd ${osdVisible ? 'on' : ''}`} role="status" aria-live="polite">
               {osdText}
             </div>
@@ -1280,17 +1179,15 @@ export default function App() {
               </div>
             )}
 
-            {floatingMode !== 'none' && (
-              <div class="fp-pip-placeholder" onClick={() => void closeAnyPiP()}>
-                <strong>
-                  Floating in {floatingMode === 'document' ? 'Enhanced Document PiP' : 'Frameless Native PiP'}
-                </strong>
-                <span>Click anywhere here to return playback to this tab</span>
+            {floating && (
+              <div class="fp-pip-placeholder" onClick={() => void closeFramelessPiP()}>
+                <strong>Playing in Picture-in-Picture</strong>
+                <span>Click to return to this tab</span>
               </div>
             )}
 
             {/* Live Parsed Subtitles Overlay */}
-            {activeCueText && floatingMode === 'none' && (
+            {activeCueText && !floating && (
               <div class="fp-subtitle-stage" aria-live="polite">
                 <span
                   class="fp-subtitle-pill"
@@ -1301,7 +1198,7 @@ export default function App() {
               </div>
             )}
 
-            {/* Bottom VLC Controls Bar */}
+            {/* Clean Minimal Bottom Controls */}
             <div class="fp-bottom-hud" onClick={(e) => e.stopPropagation()}>
               {/* Scrubber */}
               <div
@@ -1338,19 +1235,19 @@ export default function App() {
                 <div class="fp-ctrl-group">
                   <button
                     type="button"
-                    class="fp-icon-btn"
+                    class="fp-icon-btn fp-play-btn"
                     aria-label={paused ? 'Play' : 'Pause'}
                     title="Play / Pause (Space)"
                     onClick={togglePlay}
                   >
                     {paused ? (
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                        <polygon points="6 4 20 12 6 20 6 4" />
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M7 4.8v14.4a1 1 0 0 0 1.52.85l11.4-7.2a1 1 0 0 0 0-1.7L8.52 3.95A1 1 0 0 0 7 4.8z" />
                       </svg>
                     ) : (
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                        <rect x="6" y="4" width="4" height="16" rx="1" />
-                        <rect x="14" y="4" width="4" height="16" rx="1" />
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="6" y="4" width="4" height="16" rx="1.2" />
+                        <rect x="14" y="4" width="4" height="16" rx="1.2" />
                       </svg>
                     )}
                   </button>
@@ -1384,24 +1281,7 @@ export default function App() {
                     </>
                   )}
 
-                  <button
-                    type="button"
-                    class="fp-icon-btn mono"
-                    title={`Back ${settings.seekSeconds}s (←)`}
-                    onClick={() => seekBy(-settings.seekSeconds)}
-                  >
-                    -{settings.seekSeconds}s
-                  </button>
-                  <button
-                    type="button"
-                    class="fp-icon-btn mono"
-                    title={`Forward ${settings.seekSeconds}s (→)`}
-                    onClick={() => seekBy(settings.seekSeconds)}
-                  >
-                    +{settings.seekSeconds}s
-                  </button>
-
-                  {/* VLC Volume 0-200% Cluster */}
+                  {/* Volume 0-200% */}
                   <div class="fp-vol-cluster">
                     <button
                       type="button"
@@ -1411,13 +1291,13 @@ export default function App() {
                       onClick={toggleMute}
                     >
                       {muted || volPct === 0 ? (
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
                           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
                           <line x1="23" y1="9" x2="17" y2="15" />
                           <line x1="17" y1="9" x2="23" y2="15" />
                         </svg>
                       ) : (
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
                           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
                           <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
                           {volPct > 100 && <path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="#fbbf24" />}
@@ -1432,27 +1312,28 @@ export default function App() {
                       max="2"
                       step="0.05"
                       value={muted ? 0 : volume}
+                      style={{ '--vol-pct': `${Math.min(100, (volPct / 200) * 100)}%` } as Record<string, string>}
                       onInput={(e) => applyVolume(Number((e.currentTarget as HTMLInputElement).value), false)}
                     />
                     <span class={`fp-vol-readout ${volPct > 100 ? 'boosted' : ''}`}>{volPct}%</span>
                   </div>
 
                   <span class="fp-time">
-                    {formatTime(currentTime)} / {formatTime(duration)}
+                    {formatTime(currentTime)} <span class="fp-time-sep">/</span> {formatTime(duration)}
                   </span>
                 </div>
 
                 <div class="fp-ctrl-group">
-                  {/* Audio Track Selector (embedded multi-audio + external synced audio tracks) */}
+                  {/* Audio Track Selector */}
                   <div class="fp-menu-anchor">
                     <button
                       type="button"
-                      class={`fp-icon-btn ${openMenu === 'audio' || isUsingExternalAudio() || (mkvMeta && mkvMeta.audioTracks.length > 1) ? 'active' : ''}`}
+                      class={`fp-icon-btn ${openMenu === 'audio' ? 'open' : ''} ${isUsingExternalAudio() || (mkvMeta && mkvMeta.audioTracks.length > 1) ? 'has-dot' : ''}`}
                       aria-label="Audio tracks"
-                      title="Audio tracks & sync (B to cycle)"
+                      title="Audio tracks (B)"
                       onClick={() => setOpenMenu((m) => (m === 'audio' ? 'none' : 'audio'))}
                     >
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
                         <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
                         <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
                       </svg>
@@ -1460,7 +1341,7 @@ export default function App() {
                     {openMenu === 'audio' && (
                       <div class="fp-popover">
                         <div class="fp-popover-title">
-                          Audio Tracks ({buildAudioOptions().length})
+                          Audio ({buildAudioOptions().length})
                         </div>
                         {buildAudioOptions().map((track) => (
                           <button
@@ -1515,28 +1396,23 @@ export default function App() {
                           }}
                         >
                           <span class="left">
-                            <span class="label">+ Load audio track (.mp3 / .m4a)…</span>
+                            <span class="label">+ Load audio file…</span>
                           </span>
                         </button>
-                        {!mkvMeta && audioTracks.length <= 1 && (
-                          <div class="fp-popover-note">
-                            MKV multi-audio & Dolby E-AC-3 tracks are detected automatically. For MP4 multi-audio, load an external track above.
-                          </div>
-                        )}
                       </div>
                     )}
                   </div>
 
-                  {/* Subtitle Track Picker + Delay Sync + Load .srt/.vtt/.ass */}
+                  {/* Subtitle Track Picker */}
                   <div class="fp-menu-anchor">
                     <button
                       type="button"
-                      class={`fp-icon-btn ${hasAnySubActive || openMenu === 'subs' ? 'active' : ''}`}
+                      class={`fp-icon-btn ${openMenu === 'subs' ? 'open' : ''} ${hasAnySubActive ? 'has-dot' : ''}`}
                       aria-label="Subtitle tracks"
-                      title="Subtitle tracks & sync (V to cycle, G/H delay)"
+                      title="Subtitles (V)"
                       onClick={() => setOpenMenu((m) => (m === 'subs' ? 'none' : 'subs'))}
                     >
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
                         <rect x="2" y="4" width="20" height="16" rx="3" />
                         <path d="M10 9.5a2.5 2.5 0 1 0 0 5M17 9.5a2.5 2.5 0 1 0 0 5" />
                       </svg>
@@ -1601,59 +1477,113 @@ export default function App() {
                           }}
                         >
                           <span class="left">
-                            <span class="label">+ Load .srt / .vtt / .ass…</span>
+                            <span class="label">+ Load subtitle file…</span>
                           </span>
                         </button>
                       </div>
                     )}
                   </div>
 
-                  {/* Playback Speed */}
-                  <button
-                    type="button"
-                    class="fp-icon-btn mono"
-                    title="Cycle playback speed ([ / ])"
-                    onClick={() => {
-                      const presets = settings.speedPresets.length ? settings.speedPresets : [0.5, 1, 1.25, 1.5, 2];
-                      const next = presets.find((p) => p > speed + 0.01) ?? presets[0] ?? 1;
-                      applySpeed(next);
-                    }}
-                  >
-                    {speed}×
-                  </button>
+                  {/* More Playback Options (Speed, Aspect, Loop, Snapshot) */}
+                  <div class="fp-menu-anchor">
+                    <button
+                      type="button"
+                      class={`fp-icon-btn ${openMenu === 'more' ? 'open' : ''} ${speed !== 1 || fitMode !== 'contain' || loop ? 'has-dot' : ''}`}
+                      aria-label="Playback options"
+                      title="Speed, aspect, loop & frame capture"
+                      onClick={() => setOpenMenu((m) => (m === 'more' ? 'none' : 'more'))}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <circle cx="5" cy="12" r="1.7" />
+                        <circle cx="12" cy="12" r="1.7" />
+                        <circle cx="19" cy="12" r="1.7" />
+                      </svg>
+                    </button>
+                    {openMenu === 'more' && (
+                      <div class="fp-popover fp-popover-more">
+                        <div class="fp-more-group">
+                          <span class="fp-more-label">Speed</span>
+                          <div class="fp-seg-row">
+                            {(settings.speedPresets.length ? settings.speedPresets : [0.5, 1, 1.25, 1.5, 2]).map(
+                              (preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  class={`fp-seg-opt ${Math.abs(speed - preset) < 0.01 ? 'active' : ''}`}
+                                  onClick={() => applySpeed(preset)}
+                                >
+                                  {preset}×
+                                </button>
+                              ),
+                            )}
+                          </div>
+                        </div>
 
-                  {/* Aspect / Fit mode */}
-                  <button
-                    type="button"
-                    class="fp-icon-btn mono"
-                    title="Cycle aspect ratio / fit mode (A)"
-                    onClick={() => {
-                      const next = FIT_MODES[(FIT_MODES.indexOf(fitMode) + 1) % FIT_MODES.length] ?? 'contain';
-                      setFitMode(next);
-                      showOsd(`Aspect: ${FIT_LABELS[next]}`);
-                    }}
-                  >
-                    {FIT_LABELS[fitMode]}
-                  </button>
+                        <div class="fp-more-group">
+                          <span class="fp-more-label">Aspect</span>
+                          <div class="fp-seg-row">
+                            {FIT_MODES.map((mode) => (
+                              <button
+                                key={mode}
+                                type="button"
+                                class={`fp-seg-opt ${fitMode === mode ? 'active' : ''}`}
+                                onClick={() => {
+                                  setFitMode(mode);
+                                  showOsd(`Aspect: ${FIT_LABELS[mode]}`);
+                                }}
+                              >
+                                {FIT_LABELS[mode]}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
 
-                  {/* Loop toggle */}
+                        <div class="fp-menu-divider" />
+
+                        <button
+                          type="button"
+                          class="fp-menu-item"
+                          role="switch"
+                          aria-checked={loop}
+                          onClick={() => {
+                            setLoop((prev) => {
+                              showOsd(!prev ? 'Loop On' : 'Loop Off');
+                              return !prev;
+                            });
+                          }}
+                        >
+                          <span class="label">Loop playback</span>
+                          <span class={`fp-mini-switch ${loop ? 'on' : ''}`} aria-hidden="true">
+                            <span class="fp-mini-thumb" />
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          class="fp-menu-item"
+                          onClick={() => {
+                            setOpenMenu('none');
+                            captureSnapshot();
+                          }}
+                        >
+                          <span class="label">Save frame as PNG</span>
+                          <span class="fp-menu-badge">S</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Frameless Picture-in-Picture (Only PiP Mode) */}
                   <button
                     type="button"
-                    class={`fp-icon-btn ${loop ? 'active' : ''}`}
-                    aria-label="Toggle loop"
-                    title="Loop current file"
-                    onClick={() => {
-                      setLoop((prev) => {
-                        showOsd(!prev ? 'Loop On' : 'Loop Off');
-                        return !prev;
-                      });
-                    }}
+                    class={`fp-icon-btn ${floating ? 'open has-dot' : ''}`}
+                    aria-label={floating ? 'Exit Picture-in-Picture' : 'Picture-in-Picture'}
+                    title="Frameless Picture-in-Picture (P)"
+                    onClick={() => void toggleFramelessPiP()}
                   >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                      <polyline points="17 1 21 5 17 9" />
-                      <path d="M3 11V9a4 4 0 0 1 4-4h14" />
-                      <polyline points="7 23 3 19 7 15" />
-                      <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
+                      <rect x="11.5" y="10.5" width="7.5" height="6" rx="1.2" fill="currentColor" stroke="none" />
                     </svg>
                   </button>
 
@@ -1665,7 +1595,7 @@ export default function App() {
                     title="Fullscreen (F)"
                     onClick={toggleFullscreen}
                   >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
                       <polyline points="15 3 21 3 21 9" />
                       <polyline points="9 21 3 21 3 15" />
                       <line x1="21" y1="3" x2="14" y2="10" />
