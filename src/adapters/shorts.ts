@@ -231,7 +231,7 @@ function findAdjacentInstagramReel(
     .filter(({ video, rect }) => rect.height > 80 || video === current)
     .sort((a, b) => a.rect.top - b.rect.top);
 
-  if (ordered.length < 2) return null;
+  if (ordered.length === 0) return null;
 
   if (current) {
     const curIdx = ordered.findIndex((entry) => entry.video === current);
@@ -239,6 +239,17 @@ function findAdjacentInstagramReel(
       const nextEntry = direction === 'next' ? ordered[curIdx + 1] : ordered[curIdx - 1];
       if (nextEntry) return nextEntry.video;
     }
+  }
+
+  // When current Reel video is reparented into Document PiP, locate its host placeholder slot
+  const placeholder = doc.querySelector<HTMLElement>('[data-floatpane-placeholder="true"]');
+  if (placeholder) {
+    const phRect = placeholder.getBoundingClientRect();
+    const target =
+      direction === 'next'
+        ? ordered.find(({ rect }) => rect.top >= phRect.bottom - 120)
+        : [...ordered].reverse().find(({ rect }) => rect.bottom <= phRect.top + 120);
+    if (target) return target.video;
   }
 
   const midY = (win.innerHeight || 800) / 2;
