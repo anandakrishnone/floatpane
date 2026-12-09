@@ -718,9 +718,13 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      if (!activeItem) return;
-
       const k = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && k === 'o') {
+        e.preventDefault();
+        mediaInputRef.current?.click();
+        return;
+      }
+      if (!activeItem) return;
       if (e.key === ' ' || k === 'k') {
         e.preventDefault();
         togglePlay();
@@ -866,10 +870,10 @@ export default function App() {
       />
       <audio ref={extAudioRef} preload="auto" style={{ display: 'none' }} />
 
-      {draggingFiles && (
+      {draggingFiles && activeItem && (
         <div class="fp-drop-overlay">
-          <strong>Drop media or subtitle files</strong>
-          <span>Supports MP4, MKV, WebM, MOV, MP3, FLAC + .srt / .vtt / .ass subtitles</span>
+          <strong>Drop to open or load subtitles</strong>
+          <span>Video, audio, .srt, .vtt, .ass</span>
         </div>
       )}
 
@@ -886,43 +890,65 @@ export default function App() {
         }}
       >
         {!activeItem ? (
-          <section class="fp-empty" aria-label="Open local media">
-            <div class="fp-empty-mark">
-              <img src="/icon/icon-tile.svg" alt="FloatPane" />
-            </div>
-            <h1>FloatPane Local Player</h1>
-            <p>
-              Play local videos and audio directly in your browser with 200% volume boost, external
-              <code> .srt</code> / <code>.vtt</code> / <code>.ass</code> subtitle tracks, subtitle
-              sync, and one-click Picture-in-Picture.
-            </p>
-            <div class="fp-empty-actions">
+          <section class="fp-empty-stage" aria-label="Open local media">
+            <header class="fp-empty-bar">
+              <div class="fp-empty-brand">
+                <img src="/icon/logo-dark.svg" alt="" width={20} height={20} />
+                <span class="fp-brand-name">FloatPane</span>
+                <span class="fp-brand-sep" aria-hidden="true">/</span>
+                <span class="fp-brand-sub">Player</span>
+              </div>
               <button
                 type="button"
-                class="fp-primary-btn"
-                onClick={() => mediaInputRef.current?.click()}
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                </svg>
-                <span>Open Media Files</span>
-              </button>
-              <button
-                type="button"
-                class="fp-secondary-btn"
+                class="fp-empty-sub-btn"
                 onClick={() => subInputRef.current?.click()}
               >
-                <span>Load Subtitles (.srt / .vtt)</span>
+                Load subtitles
+              </button>
+            </header>
+
+            <div class="fp-empty-center">
+              <button
+                type="button"
+                class={`fp-aperture ${draggingFiles ? 'dragging' : ''}`}
+                onClick={() => mediaInputRef.current?.click()}
+              >
+                <span class="fp-corner tl" aria-hidden="true" />
+                <span class="fp-corner tr" aria-hidden="true" />
+                <span class="fp-corner bl" aria-hidden="true" />
+                <span class="fp-corner br" aria-hidden="true" />
+
+                <span class="fp-aperture-play" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14z" />
+                  </svg>
+                </span>
+                <span class="fp-aperture-title">
+                  {draggingFiles ? 'Drop to play' : 'Drop a video or audio file'}
+                </span>
+                <span class="fp-aperture-hint">
+                  {draggingFiles ? (
+                    'Video, audio, or external subtitles'
+                  ) : (
+                    <>
+                      Click to browse <span class="fp-hint-key">⌘O</span>
+                    </>
+                  )}
+                </span>
               </button>
             </div>
-            <div class="fp-kbd-strip">
-              <span><kbd>Space</kbd>Play</span>
-              <span><kbd>↑↓</kbd>Volume 200%</span>
-              <span><kbd>V</kbd>Subtitles</span>
-              <span><kbd>G/H</kbd>Sub Sync</span>
-              <span><kbd>P</kbd>Float PiP</span>
-              <span><kbd>F</kbd>Fullscreen</span>
-            </div>
+
+            <footer class="fp-empty-foot">
+              <span class="fp-formats">MP4 · MKV · WEBM · MOV · MP3 · FLAC · SRT · VTT · ASS</span>
+              <div class="fp-shortcuts" aria-label="Keyboard shortcuts">
+                <span><kbd>Space</kbd>Play</span>
+                <span><kbd>↑↓</kbd>Vol</span>
+                <span><kbd>V</kbd>Sub</span>
+                <span><kbd>B</kbd>Audio</span>
+                <span><kbd>P</kbd>PiP</span>
+                <span><kbd>F</kbd>Full</span>
+              </div>
+            </footer>
           </section>
         ) : (
           <>
@@ -994,7 +1020,7 @@ export default function App() {
             {/* Top HUD */}
             <header class="fp-top-hud" onClick={(e) => e.stopPropagation()}>
               <div class="fp-top-left">
-                <img src="/icon/icon-tile.svg" alt="FloatPane" />
+                <img src="/icon/logo-dark.svg" alt="FloatPane" />
                 <span class="fp-file-title" title={activeItem.name}>
                   {activeItem.name}
                 </span>
