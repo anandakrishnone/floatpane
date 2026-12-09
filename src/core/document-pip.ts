@@ -896,7 +896,7 @@ export class DocumentPiPEngine {
 
       const syncVolumeUI = () => {
         const level = Math.max(0, Math.min(maxVol, getEffectiveVolume()));
-        const muted = video.muted || level === 0;
+        const muted = session.getVolume ? level <= 0.001 : video.muted || level <= 0.001;
         if (muteBtn) {
           setButtonIcon(pipDoc, muteBtn, muted ? 'muted' : 'volume');
           muteBtn.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
@@ -911,11 +911,14 @@ export class DocumentPiPEngine {
         }
       };
 
-      volSlider.addEventListener('input', () => {
+      const onSliderChange = () => {
         const next = Number(volSlider?.value ?? 1);
         this.performSetVolume(session, next);
         syncVolumeUI();
-      });
+      };
+      volSlider.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+      volSlider.addEventListener('input', onSliderChange);
+      volSlider.addEventListener('change', onSliderChange);
 
       syncVolumeUI();
       volWrap.append(muteBtn, volSlider, volPctEl);
@@ -1213,7 +1216,7 @@ export class DocumentPiPEngine {
         }
 
         const level = Math.max(0, Math.min(maxVol, getEffectiveVolume()));
-        const isMuted = curVid.muted || level === 0;
+        const isMuted = session.getVolume ? level <= 0.001 : curVid.muted || level <= 0.001;
         if (muteBtn && lastMuteState !== isMuted) {
           lastMuteState = isMuted;
           setButtonIcon(pipDoc, muteBtn, isMuted ? 'muted' : 'volume');
