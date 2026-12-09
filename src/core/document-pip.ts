@@ -322,8 +322,10 @@ export class DocumentPiPEngine {
     const shell = pipDoc.createElement('div');
     shell.className = 'fp-shell';
     shell.dataset.presentation = session.presentation;
+    shell.dataset.adapter = session.adapterId;
     shell.dataset.controlsVisible = 'false';
     shell.dataset.idle = 'false';
+    const isShorts = session.adapterId === 'shorts';
 
     const main = pipDoc.createElement('div');
     main.className = 'fp-main';
@@ -422,10 +424,15 @@ export class DocumentPiPEngine {
       });
     }
 
+    let onVideoSwapped: ((nextVideo: HTMLVideoElement) => void) | null = null;
     if (session.observeActiveVideo) {
       const stopObserving = session.observeActiveVideo((nextVideo) => {
         if (this.closing || !this.pipWindow || this.pipWindow.closed) return;
         if (nextVideo === session.video) return;
+        const prevVideo = session.video;
+        if (prevVideo && !prevVideo.paused) {
+          prevVideo.pause();
+        }
         currentHandle?.restore();
         session.video = nextVideo;
         session.targetElement = nextVideo;
@@ -434,15 +441,32 @@ export class DocumentPiPEngine {
           stage,
           `Floating in FloatPane (${session.title})`,
         );
+        onVideoSwapped?.(nextVideo);
       });
       this.cleanupFns.push(stopObserving);
     }
 
-    // Single-click video stage to play/pause
+    // Single-click video stage to play/pause; mouse wheel navigates Shorts/Reels
     if (session.presentation === 'reparent-video' && (session.video || session.togglePlay)) {
       stage.addEventListener('click', () => {
         this.performTogglePlay(session);
       });
+    }
+
+    if (isShorts) {
+      let lastWheelAt = 0;
+      const onWheel = (ev: WheelEvent) => {
+        if (Math.abs(ev.deltaY) < 14) return;
+        const now = Date.now();
+        if (now - lastWheelAt < 450) return;
+        lastWheelAt = now;
+        ev.preventDefault();
+        const targetId = ev.deltaY > 0 ? 'next-short' : 'prev-short';
+        const act = session.actions?.().find((a) => a.id === targetId);
+        if (act) void act.run();
+      };
+      stage.addEventListener('wheel', onWheel, { passive: false });
+      this.cleanupFns.push(() => stage.removeEventListener('wheel', onWheel));
     }
 
     main.appendChild(stage);
@@ -478,8 +502,9 @@ export class DocumentPiPEngine {
       session.presentation === 'reparent-video' || Boolean(session.video) || hasCustomActions;
 
     let dockEl: HTMLElement | null = null;
+    let refreshDockActions: (() => void) | null = null;
     if (showDock) {
-      dockEl = this.buildControlDock(
+      const builtDock = this.buildControlDock(
         pipDoc,
         pipWin,
         session,
@@ -488,6 +513,9 @@ export class DocumentPiPEngine {
         session.sidePanel ? toggleSidePanel : undefined,
         sidePanelToggleBtns,
       );
+      dockEl = builtDock.dock;
+      onVideoSwapped = builtDock.onVideoSwapped;
+      refreshDockActions = builtDock.refreshActions;
       main.appendChild(dockEl);
     }
 
@@ -606,13 +634,27 @@ export class DocumentPiPEngine {
         this.performTogglePlay(session);
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault();
-        this.performSeek(session, -settings.seekSeconds);
+        this.performSeek(session, isShorts ? -5 : -settings.seekSeconds);
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
-        this.performSeek(session, settings.seekSeconds);
+        this.performSeek(session, isShorts ? 5 : settings.seekSeconds);
       } else if (event.key.toLowerCase() === 'm') {
         event.preventDefault();
         this.performToggleMute(session);
+      } else if (isShorts && event.key === 'ArrowUp') {
+        event.preventDefault();
+        const prevAct = session.actions?.().find((a) => a.id === 'prev-short');
+        if (prevAct) void prevAct.run();
+      } else if (isShorts && event.key === 'ArrowDown') {
+        event.preventDefault();
+        const nextAct = session.actions?.().find((a) => a.id === 'next-short');
+        if (nextAct) void nextAct.run();
+      } else if (isShorts && event.key.toLowerCase() === 'a') {
+        event.preventDefault();
+        const autoAct = session.actions?.().find((a) => a.id === 'auto-scroll');
+        if (autoAct) {
+          void Promise.resolve(autoAct.run()).then(() => refreshDockActions?.());
+        }
       } else if (event.key === 'ArrowUp') {
         event.preventDefault();
         this.performVolumeDelta(session, 0.05);
@@ -636,9 +678,14 @@ export class DocumentPiPEngine {
     onSwitchToVideoPiP?: () => void,
     onToggleSidePanel?: () => void,
     sidePanelToggleBtns?: HTMLButtonElement[],
-  ): HTMLElement {
+  ): {
+    dock: HTMLElement;
+    onVideoSwapped: (nextVideo: HTMLVideoElement) => void;
+    refreshActions: () => void;
+  } {
     const dock = pipDoc.createElement('div');
-    dock.className = 'fp-dock';
+    const isShorts = session.adapterId === 'shorts';
+    dock.className = isShorts ? 'fp-dock fp-dock-shorts' : 'fp-dock';
     dock.addEventListener('click', (e) => e.stopPropagation());
 
     const getVideo = (): HTMLVideoElement | null => session.video ?? null;
@@ -848,55 +895,36 @@ export class DocumentPiPEngine {
       setButtonIcon(pipDoc, playBtn, video && !video.paused ? 'pause' : 'play');
       playBtn.addEventListener('click', () => this.performTogglePlay(session));
 
-      const backBtn = pipDoc.createElement('button');
-      backBtn.type = 'button';
-      backBtn.className = 'fp-btn fp-btn-seek';
-      backBtn.setAttribute('aria-label', `Back ${settings.seekSeconds}s`);
-      backBtn.title = `Back ${settings.seekSeconds}s (←)`;
-      setButtonIcon(pipDoc, backBtn, 'back10');
-      backBtn.addEventListener('click', () => this.performSeek(session, -settings.seekSeconds));
+      if (isShorts) {
+        leftGroup.appendChild(playBtn);
+      } else {
+        const backBtn = pipDoc.createElement('button');
+        backBtn.type = 'button';
+        backBtn.className = 'fp-btn fp-btn-seek';
+        backBtn.setAttribute('aria-label', `Back ${settings.seekSeconds}s`);
+        backBtn.title = `Back ${settings.seekSeconds}s (←)`;
+        setButtonIcon(pipDoc, backBtn, 'back10');
+        backBtn.addEventListener('click', () => this.performSeek(session, -settings.seekSeconds));
 
-      const fwdBtn = pipDoc.createElement('button');
-      fwdBtn.type = 'button';
-      fwdBtn.className = 'fp-btn fp-btn-seek';
-      fwdBtn.setAttribute('aria-label', `Forward ${settings.seekSeconds}s`);
-      fwdBtn.title = `Forward ${settings.seekSeconds}s (→)`;
-      setButtonIcon(pipDoc, fwdBtn, 'fwd10');
-      fwdBtn.addEventListener('click', () => this.performSeek(session, settings.seekSeconds));
+        const fwdBtn = pipDoc.createElement('button');
+        fwdBtn.type = 'button';
+        fwdBtn.className = 'fp-btn fp-btn-seek';
+        fwdBtn.setAttribute('aria-label', `Forward ${settings.seekSeconds}s`);
+        fwdBtn.title = `Forward ${settings.seekSeconds}s (→)`;
+        setButtonIcon(pipDoc, fwdBtn, 'fwd10');
+        fwdBtn.addEventListener('click', () => this.performSeek(session, settings.seekSeconds));
 
-      leftGroup.append(playBtn, backBtn, fwdBtn);
+        leftGroup.append(playBtn, backBtn, fwdBtn);
+      }
     }
 
     if (video) {
-      const volWrap = pipDoc.createElement('div');
-      volWrap.className = 'fp-vol-wrap';
-
-      muteBtn = pipDoc.createElement('button');
-      muteBtn.type = 'button';
-      muteBtn.className = 'fp-btn';
-      muteBtn.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute');
-      muteBtn.title = 'Mute / Unmute (M) · Drag slider or ↑/↓ for volume';
-      setButtonIcon(pipDoc, muteBtn, video.muted ? 'muted' : 'volume');
-      muteBtn.addEventListener('click', () => {
-        this.performToggleMute(session);
-        syncVolumeUI();
-      });
-
-      volSlider = pipDoc.createElement('input');
-      volSlider.type = 'range';
-      volSlider.className = 'fp-vol-slider';
-      volSlider.min = '0';
-      volSlider.max = String(maxVol);
-      volSlider.step = '0.05';
-      volSlider.value = String(getEffectiveVolume());
-      volSlider.setAttribute('aria-label', 'Volume');
-
-      volPctEl = pipDoc.createElement('span');
-      volPctEl.className = 'fp-vol-pct';
-
       const syncVolumeUI = () => {
+        const curVid = getVideo();
         const level = Math.max(0, Math.min(maxVol, getEffectiveVolume()));
-        const muted = session.getVolume ? level <= 0.001 : video.muted || level <= 0.001;
+        const muted = session.getVolume
+          ? level <= 0.001
+          : Boolean(curVid?.muted) || level <= 0.001;
         if (muteBtn) {
           setButtonIcon(pipDoc, muteBtn, muted ? 'muted' : 'volume');
           muteBtn.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
@@ -911,18 +939,49 @@ export class DocumentPiPEngine {
         }
       };
 
-      const onSliderChange = () => {
-        const next = Number(volSlider?.value ?? 1);
-        this.performSetVolume(session, next);
+      muteBtn = pipDoc.createElement('button');
+      muteBtn.type = 'button';
+      muteBtn.className = 'fp-btn';
+      muteBtn.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute');
+      muteBtn.title = isShorts ? 'Mute / Unmute (M)' : 'Mute / Unmute (M) · Drag slider or ↑/↓ for volume';
+      setButtonIcon(pipDoc, muteBtn, video.muted ? 'muted' : 'volume');
+      muteBtn.addEventListener('click', () => {
+        this.performToggleMute(session);
         syncVolumeUI();
-      };
-      volSlider.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-      volSlider.addEventListener('input', onSliderChange);
-      volSlider.addEventListener('change', onSliderChange);
+      });
 
-      syncVolumeUI();
-      volWrap.append(muteBtn, volSlider, volPctEl);
-      leftGroup.appendChild(volWrap);
+      if (isShorts) {
+        syncVolumeUI();
+        leftGroup.appendChild(muteBtn);
+      } else {
+        const volWrap = pipDoc.createElement('div');
+        volWrap.className = 'fp-vol-wrap';
+
+        volSlider = pipDoc.createElement('input');
+        volSlider.type = 'range';
+        volSlider.className = 'fp-vol-slider';
+        volSlider.min = '0';
+        volSlider.max = String(maxVol);
+        volSlider.step = '0.05';
+        volSlider.value = String(getEffectiveVolume());
+        volSlider.setAttribute('aria-label', 'Volume');
+
+        volPctEl = pipDoc.createElement('span');
+        volPctEl.className = 'fp-vol-pct';
+
+        const onSliderChange = () => {
+          const next = Number(volSlider?.value ?? 1);
+          this.performSetVolume(session, next);
+          syncVolumeUI();
+        };
+        volSlider.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        volSlider.addEventListener('input', onSliderChange);
+        volSlider.addEventListener('change', onSliderChange);
+
+        syncVolumeUI();
+        volWrap.append(muteBtn, volSlider, volPctEl);
+        leftGroup.appendChild(volWrap);
+      }
     }
 
     // Adapter-specific action buttons (diffed so hover/focus never flickers)
@@ -930,8 +989,9 @@ export class DocumentPiPEngine {
     actionsHost.className = 'fp-controls-group';
     rightGroup.appendChild(actionsHost);
 
-    // Built-in Subtitle Track Switcher (supports Local Player .srt/.vtt tracks & native HTML5 textTracks)
+    // Built-in Subtitle Track Switcher (hidden on Shorts & Reels — zero caption clutter)
     const resolveTrackOptions = () => {
+      if (isShorts) return [];
       if (session.subtitleTracks) return session.subtitleTracks();
       if (!video?.textTracks || video.textTracks.length === 0) return [];
       const hasAdapterCc = (session.actions?.() ?? []).some((a) => a.id === 'captions');
@@ -995,6 +1055,7 @@ export class DocumentPiPEngine {
       audioTracks?: ArrayLike<{ label?: string; language?: string; enabled: boolean }>;
     }
     const resolveAudioOptions = () => {
+      if (isShorts) return [];
       if (session.audioTracks) return session.audioTracks();
       const extVid = video as ExtendedAudioVideo | null;
       if (!extVid?.audioTracks || extVid.audioTracks.length < 2) return [];
@@ -1139,6 +1200,7 @@ export class DocumentPiPEngine {
     renderTrackPicker();
 
     let lastActionsSignature = '';
+    let lastActionIdsSignature = '';
     const renderAdapterActions = () => {
       if (!session.actions) return;
       const actions = session.actions();
@@ -1148,6 +1210,31 @@ export class DocumentPiPEngine {
       if (sig === lastActionsSignature) return;
       lastActionsSignature = sig;
 
+      const idsSig = actions.map((a) => a.id).join('|');
+      // Update existing Auto-Scroll switch in place so the CSS spring thumb slide animates smoothly
+      if (idsSig === lastActionIdsSignature && actionsHost.children.length === actions.length) {
+        let allUpdatedInPlace = true;
+        for (let i = 0; i < actions.length; i += 1) {
+          const action = actions[i]!;
+          const el = actionsHost.children[i] as HTMLButtonElement | undefined;
+          if (action.id === 'auto-scroll' && el?.classList.contains('fp-auto-switch')) {
+            const on = Boolean(action.active);
+            el.dataset.active = on ? 'true' : 'false';
+            el.setAttribute('aria-checked', on ? 'true' : 'false');
+            el.title = action.title ?? action.label;
+            el.setAttribute('aria-label', action.title ?? action.label);
+            el.disabled = Boolean(action.disabled);
+          } else if (el && (action.id === 'prev-short' || action.id === 'next-short')) {
+            el.disabled = Boolean(action.disabled);
+          } else {
+            allUpdatedInPlace = false;
+            break;
+          }
+        }
+        if (allUpdatedInPlace) return;
+      }
+
+      lastActionIdsSignature = idsSig;
       actionsHost.textContent = '';
       for (const action of actions) {
         actionsHost.appendChild(this.createActionButton(pipDoc, action, () => {
@@ -1158,18 +1245,20 @@ export class DocumentPiPEngine {
     };
     renderAdapterActions();
 
-    if (video) {
+    if (video && !isShorts) {
       speedBtn = pipDoc.createElement('button');
       speedBtn.type = 'button';
       speedBtn.className = 'fp-btn fp-btn-mono';
       speedBtn.title = 'Cycle playback speed';
       speedBtn.textContent = `${video.playbackRate || 1}×`;
       speedBtn.addEventListener('click', () => {
-        const next = clampRate(nextSpeedPreset(video.playbackRate || 1, settings.speedPresets));
+        const curVid = getVideo();
+        if (!curVid) return;
+        const next = clampRate(nextSpeedPreset(curVid.playbackRate || 1, settings.speedPresets));
         if (session.setPlaybackRate) {
           session.setPlaybackRate(next);
         } else {
-          video.playbackRate = next;
+          curVid.playbackRate = next;
         }
         if (speedBtn) speedBtn.textContent = `${next}×`;
       });
@@ -1188,8 +1277,8 @@ export class DocumentPiPEngine {
       rightGroup.appendChild(chatBtn);
     }
 
-    // 1-click Frameless / DRM-Safe Native Video PiP switch
-    if (video && onSwitchToVideoPiP) {
+    // 1-click Frameless / DRM-Safe Native Video PiP switch (omitted on Shorts/Reels)
+    if (video && onSwitchToVideoPiP && !isShorts) {
       const framelessBtn = pipDoc.createElement('button');
       framelessBtn.type = 'button';
       framelessBtn.className = 'fp-btn';
@@ -1292,19 +1381,39 @@ export class DocumentPiPEngine {
     const intervalId = pipWin.setInterval(syncState, 500);
     this.cleanupFns.push(() => pipWin.clearInterval(intervalId));
 
-    if (video) {
-      const events = ['play', 'pause', 'ratechange', 'volumechange', 'timeupdate', 'loadedmetadata'] as const;
-      for (const ev of events) {
-        video.addEventListener(ev, syncState);
-      }
-      this.cleanupFns.push(() => {
-        for (const ev of events) {
-          video.removeEventListener(ev, syncState);
+    const mediaEvents = ['play', 'pause', 'ratechange', 'volumechange', 'timeupdate', 'loadedmetadata'] as const;
+    let listenedVideo: HTMLVideoElement | null = null;
+    const bindVideoEvents = (target: HTMLVideoElement | null) => {
+      if (listenedVideo === target) return;
+      if (listenedVideo) {
+        for (const ev of mediaEvents) {
+          listenedVideo.removeEventListener(ev, syncState);
         }
-      });
-    }
+      }
+      listenedVideo = target;
+      if (target) {
+        for (const ev of mediaEvents) {
+          target.addEventListener(ev, syncState);
+        }
+      }
+    };
 
-    return dock;
+    bindVideoEvents(video);
+    this.cleanupFns.push(() => bindVideoEvents(null));
+
+    return {
+      dock,
+      onVideoSwapped: (nextVideo: HTMLVideoElement) => {
+        bindVideoEvents(nextVideo);
+        lastPlayState = null;
+        lastMuteState = null;
+        syncState();
+      },
+      refreshActions: () => {
+        lastActionsSignature = '';
+        renderAdapterActions();
+      },
+    };
   }
 
   private renderMiniPlayer(pipDoc: Document, pipWin: Window, session: AdapterSession): void {
@@ -1468,12 +1577,39 @@ export class DocumentPiPEngine {
   ): HTMLButtonElement {
     const btn = pipDoc.createElement('button');
     btn.type = 'button';
-    const visual = resolveActionIcon(action);
-    btn.className = visual.pill ? 'fp-btn fp-btn-pill' : 'fp-btn';
     btn.dataset.actionId = action.id;
     btn.title = action.title ?? action.label;
     btn.setAttribute('aria-label', action.title ?? (action.label || action.id));
     btn.disabled = Boolean(action.disabled);
+
+    // Tactile monochrome Auto-Scroll switch for Shorts & Reels
+    if (action.id === 'auto-scroll') {
+      btn.className = 'fp-auto-switch';
+      btn.setAttribute('role', 'switch');
+      btn.setAttribute('aria-checked', action.active ? 'true' : 'false');
+      btn.dataset.active = action.active ? 'true' : 'false';
+
+      const labelEl = pipDoc.createElement('span');
+      labelEl.className = 'fp-auto-label';
+      labelEl.textContent = 'Auto';
+
+      const track = pipDoc.createElement('span');
+      track.className = 'fp-switch-track';
+      track.setAttribute('aria-hidden', 'true');
+      const thumb = pipDoc.createElement('span');
+      thumb.className = 'fp-switch-thumb';
+      track.appendChild(thumb);
+
+      btn.append(labelEl, track);
+      btn.addEventListener('click', async () => {
+        await action.run();
+        afterRun();
+      });
+      return btn;
+    }
+
+    const visual = resolveActionIcon(action);
+    btn.className = visual.pill ? 'fp-btn fp-btn-pill' : 'fp-btn';
 
     if (visual.icon) {
       setButtonIcon(pipDoc, btn, visual.icon, visual.showLabel ? action.label : undefined);
