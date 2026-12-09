@@ -80,4 +80,88 @@ describe('FloatPaneController', () => {
 
     controller.destroy();
   });
+
+  it('opens PiP on Auto-PiP tab shift and exits automatically when returning to the tab', async () => {
+    const origMediaSession = Object.getOwnPropertyDescriptor(navigator, 'mediaSession');
+    const origVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    const origPipEl = Object.getOwnPropertyDescriptor(document, 'pictureInPictureElement');
+    const origExitPiP = Object.getOwnPropertyDescriptor(document, 'exitPictureInPicture');
+
+    const handlers = new Map<string, MediaSessionActionHandler | null>();
+    Object.defineProperty(navigator, 'mediaSession', {
+      value: {
+        setActionHandler: vi.fn((action: string, handler: MediaSessionActionHandler | null) => {
+          handlers.set(action, handler);
+        }),
+      },
+      configurable: true,
+    });
+
+    const video = document.createElement('video');
+    video.src = 'https://example.com/demo.mp4';
+    Object.defineProperty(video, 'readyState', { value: 4, configurable: true });
+    Object.defineProperty(video, 'paused', { value: false, configurable: true });
+    vi.spyOn(video, 'getBoundingClientRect').mockReturnValue({
+      width: 640,
+      height: 360,
+      left: 0,
+      top: 0,
+      right: 640,
+      bottom: 360,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    document.body.appendChild(video);
+
+    let pipEl: Element | null = null;
+    Object.defineProperty(document, 'pictureInPictureElement', {
+      get: () => pipEl,
+      configurable: true,
+    });
+    const reqPiP = vi.fn().mockImplementation(async () => {
+      pipEl = video;
+      return {};
+    });
+    const exitPiP = vi.fn().mockImplementation(async () => {
+      pipEl = null;
+    });
+    Object.defineProperty(HTMLVideoElement.prototype, 'requestPictureInPicture', {
+      value: reqPiP,
+      configurable: true,
+    });
+    Object.defineProperty(document, 'exitPictureInPicture', {
+      value: exitPiP,
+      configurable: true,
+    });
+
+    try {
+      const controller = new FloatPaneController(window, document);
+      await controller.init();
+
+      const trigger = handlers.get('enterpictureinpicture');
+      expect(typeof trigger).toBe('function');
+
+      // Simulate tab shift firing Auto-PiP
+      trigger?.({ action: 'enterpictureinpicture' as MediaSessionAction });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(reqPiP).toHaveBeenCalledTimes(1);
+
+      // Simulate returning to the tab -> should automatically exit PiP
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(exitPiP).toHaveBeenCalledTimes(1);
+
+      controller.destroy();
+    } finally {
+      if (origMediaSession) Object.defineProperty(navigator, 'mediaSession', origMediaSession);
+      else delete (navigator as unknown as { mediaSession?: unknown }).mediaSession;
+      if (origVisibility) Object.defineProperty(document, 'visibilityState', origVisibility);
+      if (origPipEl) Object.defineProperty(document, 'pictureInPictureElement', origPipEl);
+      else delete (document as unknown as { pictureInPictureElement?: unknown }).pictureInPictureElement;
+      if (origExitPiP) Object.defineProperty(document, 'exitPictureInPicture', origExitPiP);
+      else delete (document as unknown as { exitPictureInPicture?: unknown }).exitPictureInPicture;
+    }
+  });
 });
