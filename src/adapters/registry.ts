@@ -5,10 +5,12 @@ import { meetingsAdapter } from './meetings';
 import { musicAdapter } from './music';
 import { ottAdapter } from './ott';
 import { productivityAdapter } from './productivity';
+import { shortsAdapter } from './shorts';
 import { universalAdapter } from './universal';
 import { youtubeAdapter } from './youtube';
 
 export const BUILTIN_ADAPTERS: readonly SiteAdapter[] = [
+  shortsAdapter,
   musicAdapter,
   meetingsAdapter,
   ottAdapter,
