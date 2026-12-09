@@ -67,11 +67,11 @@ export function BrandIcon({ brand, favIconUrl, size = 17 }: BrandIconProps) {
     return (
       <svg width={size} height={size} viewBox="0 0 28 28" fill="none" aria-hidden="true">
         <rect x="2" y="2" width="24" height="24" rx="6" fill="#0F0617" />
-        <circle cx="14" cy="14" r="8.6" stroke="#A855F7" stroke-width="1.6" stroke-dasharray="36 14" stroke-linecap="round" />
+        <circle cx="14" cy="14" r="9.2" stroke="#A855F7" stroke-width="1.5" stroke-dasharray="38 15" stroke-linecap="round" />
         <path
-          d="M9.6 10.5h5.2l-5.2 7h5.4M17.2 10.5h2.7v1.5h-1.6v1.4h1.1c1 0 1.7.7 1.7 1.9 0 1.3-.8 2.2-2.2 2.2-.9 0-1.6-.4-2-.9"
+          d="M9.2 10.5H14.2L9.2 17.5H14.4M20.0 10.5H16.8V13.6H18.7C19.8 13.6 20.3 14.3 20.3 15.5C20.3 16.7 19.4 17.5 18.2 17.5C17.3 17.5 16.7 17.1 16.4 16.6"
           stroke="#FFFFFF"
-          stroke-width="1.65"
+          stroke-width="1.6"
           stroke-linecap="round"
           stroke-linejoin="round"
         />
