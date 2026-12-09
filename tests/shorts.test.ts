@@ -189,4 +189,28 @@ describe('Shorts & Reels Adapter', () => {
 
     scroller.stop();
   });
+
+  it('ShortsAutoScroller advances on JS-driven loop seek back to 0 even when video.loop is false', () => {
+    document.body.innerHTML = `<div id="navigation-button-down"><button aria-label="Next video">Next</button></div>`;
+    const nextClick = vi.fn();
+    document.querySelector('#navigation-button-down button')?.addEventListener('click', nextClick);
+
+    const video = mountShortVideo(10, 9.2);
+    video.loop = false;
+
+    const scroller = new ShortsAutoScroller(
+      document,
+      window,
+      () => video,
+      () => 'youtube-shorts',
+    );
+    scroller.setEnabled(true);
+
+    // JS player loops by seeking back to 0 without setting video.loop
+    video.currentTime = 0.05;
+    video.dispatchEvent(new Event('seeking'));
+    expect(nextClick).toHaveBeenCalledTimes(1);
+
+    scroller.stop();
+  });
 });
