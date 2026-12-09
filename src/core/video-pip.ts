@@ -46,8 +46,10 @@ export function getLiveDvrWindow(doc: Document, video: HTMLVideoElement): LiveDv
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
 
   const duration = end - start;
+  // Ignore sentinel 2^32 live ranges (e.g. Shaka Player on JioHotstar live streams)
+  if (duration > 86400 * 7) return null;
   const behindLive = Math.max(0, end - video.currentTime);
-  const isLive = !Number.isFinite(video.duration) || start > 5 || isYtLive;
+  const isLive = !Number.isFinite(video.duration) || video.duration > 86400 * 7 || start > 5 || isYtLive;
   if (!isLive) return null;
 
   // Expose back/forward controls when there is a meaningful DVR window or user skipped back
@@ -61,7 +63,8 @@ export class VideoPiPEngine {
   private activeVideo: HTMLVideoElement | null = null;
   private onLeaveCleanup: (() => void) | null = null;
   private observeCleanup: (() => void) | null = null;
-  private dvrSyncCleanup: (() => void) | null = null;
+  private mediaSyncCleanup: (() => void) | null = null;
+  private swappingVideo = false;
 
   constructor(private readonly doc: Document = document) {}
 
@@ -86,18 +89,19 @@ export class VideoPiPEngine {
     unlockVideoForPiP(video);
 
     if (this.doc.pictureInPictureElement === video) {
-      this.startLiveDvrSync(video, session ?? null, seekSeconds);
+      this.startMediaSessionSync(video, session ?? null, seekSeconds);
       return true;
     }
 
     await video.requestPictureInPicture();
     this.activeVideo = video;
     this.registerMediaSessionActions(video, session ?? null, seekSeconds);
-    this.startLiveDvrSync(video, session ?? null, seekSeconds);
+    this.startMediaSessionSync(video, session ?? null, seekSeconds);
 
     const bindLeaveListener = (targetVideo: HTMLVideoElement) => {
       this.onLeaveCleanup?.();
       const handleLeave = () => {
+        if (this.swappingVideo) return;
         if (this.activeVideo === targetVideo) {
           this.cleanup(onClose);
         }
@@ -113,18 +117,47 @@ export class VideoPiPEngine {
     this.observeCleanup?.();
     this.observeCleanup = null;
     if (session?.observeActiveVideo) {
+      const waitForMetadata = (target: HTMLVideoElement) =>
+        new Promise<void>((resolve) => {
+          if (target.readyState >= 1) {
+            resolve();
+            return;
+          }
+          const win = this.doc.defaultView ?? (typeof window !== 'undefined' ? window : null);
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            target.removeEventListener('loadedmetadata', finish);
+            target.removeEventListener('canplay', finish);
+            resolve();
+          };
+          target.addEventListener('loadedmetadata', finish, { once: true });
+          target.addEventListener('canplay', finish, { once: true });
+          win?.setTimeout(finish, 1200);
+        });
+
       this.observeCleanup = session.observeActiveVideo((nextVideo) => {
-        if (!this.isActive() || nextVideo === this.activeVideo) return;
+        if (!this.isActive() || nextVideo === this.activeVideo || this.swappingVideo) return;
+        if (typeof nextVideo.requestPictureInPicture !== 'function') return;
+
+        this.swappingVideo = true;
         unlockVideoForPiP(nextVideo);
-        if (typeof nextVideo.requestPictureInPicture === 'function') {
-          this.activeVideo = nextVideo;
-          bindLeaveListener(nextVideo);
-          this.registerMediaSessionActions(nextVideo, session, seekSeconds);
-          this.startLiveDvrSync(nextVideo, session, seekSeconds);
-          void nextVideo.requestPictureInPicture().catch(() => {
-            // Browser may require a user gesture when swapping to a distinct <video> node
-          });
-        }
+        void (async () => {
+          try {
+            await waitForMetadata(nextVideo);
+            if (!this.isActive() || !nextVideo.isConnected) return;
+            await nextVideo.requestPictureInPicture();
+            this.activeVideo = nextVideo;
+            bindLeaveListener(nextVideo);
+            this.registerMediaSessionActions(nextVideo, session, seekSeconds);
+            this.startMediaSessionSync(nextVideo, session, seekSeconds);
+          } catch {
+            // Leave activeVideo intact so a later clip or gesture can still swap cleanly
+          } finally {
+            this.swappingVideo = false;
+          }
+        })();
       });
     }
 
@@ -165,21 +198,27 @@ export class VideoPiPEngine {
     }
   }
 
-  private startLiveDvrSync(
+  private startMediaSessionSync(
     video: HTMLVideoElement,
     session: AdapterSession | null,
     seekSeconds: number,
   ): void {
-    this.dvrSyncCleanup?.();
-    this.dvrSyncCleanup = null;
+    this.mediaSyncCleanup?.();
+    this.mediaSyncCleanup = null;
 
     let followUpTimer: number | null = null;
     const win = this.doc.defaultView ?? (typeof window !== 'undefined' ? window : null);
 
+    const hasTrackNav = () =>
+      (session?.actions?.() ?? []).some(
+        (a) => a.id === 'prev-short' || a.id === 'prev' || a.id === 'next-short' || a.id === 'next',
+      );
+
     const runSync = () => {
       if (this.activeVideo !== video) return;
-      if (this.syncLiveDvrPosition(video)) {
-        this.registerMediaSessionActions(video, session, seekSeconds, true);
+      const dvrSynced = this.syncLiveDvrPosition(video);
+      if (dvrSynced || hasTrackNav()) {
+        this.registerMediaSessionActions(video, session, seekSeconds, dvrSynced);
       }
     };
 
@@ -187,24 +226,34 @@ export class VideoPiPEngine {
       runSync();
       if (win) {
         if (followUpTimer !== null) win.clearTimeout(followUpTimer);
-        // Re-assert shortly after page player scripts (e.g. YouTube) reset MediaSession to live
+        // Re-assert shortly after page player scripts (e.g. YouTube Shorts/Live) overwrite MediaSession
         followUpTimer = win.setTimeout(runSync, 150);
       }
     };
 
     scheduleSync();
 
-    const events = ['play', 'pause', 'seeked', 'durationchange', 'ratechange'] as const;
+    const events = [
+      'play',
+      'pause',
+      'seeked',
+      'loadedmetadata',
+      'durationchange',
+      'ratechange',
+      'emptied',
+    ] as const;
     for (const evt of events) {
       video.addEventListener(evt, scheduleSync);
     }
+    win?.addEventListener('yt-navigate-finish', scheduleSync);
 
     const heartbeat = win ? win.setInterval(runSync, 1000) : null;
 
-    this.dvrSyncCleanup = () => {
+    this.mediaSyncCleanup = () => {
       for (const evt of events) {
         video.removeEventListener(evt, scheduleSync);
       }
+      win?.removeEventListener('yt-navigate-finish', scheduleSync);
       if (win && followUpTimer !== null) {
         win.clearTimeout(followUpTimer);
         followUpTimer = null;
@@ -288,11 +337,26 @@ export class VideoPiPEngine {
         void nextAction.run();
       });
     }
+
+    if ((prevAction || nextAction) && typeof navigator.mediaSession !== 'undefined') {
+      try {
+        navigator.mediaSession.playbackState = video.paused ? 'paused' : 'playing';
+        if (!navigator.mediaSession.metadata && session?.title && typeof MediaMetadata !== 'undefined') {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: session.title,
+            artist: 'FloatPane',
+          });
+        }
+      } catch {
+        // Ignore unsupported MediaSession metadata fields
+      }
+    }
   }
 
   private cleanup(onClose?: VideoPiPCloseCallback): void {
-    this.dvrSyncCleanup?.();
-    this.dvrSyncCleanup = null;
+    this.swappingVideo = false;
+    this.mediaSyncCleanup?.();
+    this.mediaSyncCleanup = null;
     this.onLeaveCleanup?.();
     this.onLeaveCleanup = null;
     this.observeCleanup?.();
