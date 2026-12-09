@@ -534,16 +534,11 @@ html, body {
   font-weight: 600;
 }
 
-.fp-track-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: transparent;
+.fp-track-check {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.88);
   flex-shrink: 0;
-}
-
-.fp-track-item[data-active="true"] .fp-track-dot {
-  background: #22c55e;
 }
 
 /* Optional Side Panel (Twitch / YouTube Live Chat) */
