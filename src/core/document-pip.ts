@@ -583,6 +583,12 @@ export class DocumentPiPEngine {
       } else if (event.key.toLowerCase() === 'm') {
         event.preventDefault();
         this.performToggleMute(session);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        this.performVolumeDelta(session, 0.05);
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        this.performVolumeDelta(session, -0.05);
       }
     };
 
@@ -776,6 +782,19 @@ export class DocumentPiPEngine {
     let playBtn: HTMLButtonElement | null = null;
     let speedBtn: HTMLButtonElement | null = null;
     let muteBtn: HTMLButtonElement | null = null;
+    let volSlider: HTMLInputElement | null = null;
+    let volPctEl: HTMLSpanElement | null = null;
+    let ccWrap: HTMLDivElement | null = null;
+    let ccBtn: HTMLButtonElement | null = null;
+    let ccMenu: HTMLDivElement | null = null;
+
+    const getEffectiveVolume = (): number => {
+      if (session.getVolume) return session.getVolume();
+      if (!video) return 1;
+      return video.muted ? 0 : video.volume;
+    };
+
+    const maxVol = session.maxVolume ?? 1;
 
     if (video || session.togglePlay) {
       playBtn = pipDoc.createElement('button');
@@ -806,26 +825,168 @@ export class DocumentPiPEngine {
     }
 
     if (video) {
+      const volWrap = pipDoc.createElement('div');
+      volWrap.className = 'fp-vol-wrap';
+
       muteBtn = pipDoc.createElement('button');
       muteBtn.type = 'button';
       muteBtn.className = 'fp-btn';
       muteBtn.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute');
-      muteBtn.title = 'Mute / Unmute (M)';
+      muteBtn.title = 'Mute / Unmute (M) · Drag slider or ↑/↓ for volume';
       setButtonIcon(pipDoc, muteBtn, video.muted ? 'muted' : 'volume');
       muteBtn.addEventListener('click', () => {
         this.performToggleMute(session);
-        if (muteBtn) {
-          setButtonIcon(pipDoc, muteBtn, video.muted ? 'muted' : 'volume');
-          muteBtn.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute');
-        }
+        syncVolumeUI();
       });
-      leftGroup.appendChild(muteBtn);
+
+      volSlider = pipDoc.createElement('input');
+      volSlider.type = 'range';
+      volSlider.className = 'fp-vol-slider';
+      volSlider.min = '0';
+      volSlider.max = String(maxVol);
+      volSlider.step = '0.05';
+      volSlider.value = String(getEffectiveVolume());
+      volSlider.setAttribute('aria-label', 'Volume');
+
+      volPctEl = pipDoc.createElement('span');
+      volPctEl.className = 'fp-vol-pct';
+
+      const syncVolumeUI = () => {
+        const level = Math.max(0, Math.min(maxVol, getEffectiveVolume()));
+        const muted = video.muted || level === 0;
+        if (muteBtn) {
+          setButtonIcon(pipDoc, muteBtn, muted ? 'muted' : 'volume');
+          muteBtn.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
+        }
+        if (volSlider) {
+          volSlider.value = String(muted ? 0 : level);
+          volSlider.dataset.boost = level > 1.001 ? 'true' : 'false';
+        }
+        if (volPctEl) {
+          volPctEl.textContent = `${Math.round((muted ? 0 : level) * 100)}%`;
+          volPctEl.dataset.boost = level > 1.001 ? 'true' : 'false';
+        }
+      };
+
+      volSlider.addEventListener('input', () => {
+        const next = Number(volSlider?.value ?? 1);
+        this.performSetVolume(session, next);
+        syncVolumeUI();
+      });
+
+      syncVolumeUI();
+      volWrap.append(muteBtn, volSlider, volPctEl);
+      leftGroup.appendChild(volWrap);
     }
 
     // Adapter-specific action buttons (diffed so hover/focus never flickers)
     const actionsHost = pipDoc.createElement('div');
     actionsHost.className = 'fp-controls-group';
     rightGroup.appendChild(actionsHost);
+
+    // Built-in Subtitle Track Switcher (supports Local Player .srt/.vtt tracks & native HTML5 textTracks)
+    const resolveTrackOptions = () => {
+      if (session.subtitleTracks) return session.subtitleTracks();
+      if (!video?.textTracks || video.textTracks.length === 0) return [];
+      const hasAdapterCc = (session.actions?.() ?? []).some((a) => a.id === 'captions');
+      if (hasAdapterCc) return [];
+      const tracks: Array<{ id: string; label: string; lang?: string; active: boolean }> = [];
+      for (let i = 0; i < video.textTracks.length; i += 1) {
+        const t = video.textTracks[i];
+        if (!t || (t.kind !== 'subtitles' && t.kind !== 'captions')) continue;
+        tracks.push({
+          id: `native-${i}`,
+          label: t.label || t.language || `Track ${i + 1}`,
+          lang: t.language || undefined,
+          active: t.mode === 'showing',
+        });
+      }
+      return tracks;
+    };
+
+    const selectTrackOption = (trackId: string | null) => {
+      if (session.selectSubtitleTrack) {
+        session.selectSubtitleTrack(trackId);
+      } else if (video?.textTracks) {
+        for (let i = 0; i < video.textTracks.length; i += 1) {
+          const t = video.textTracks[i];
+          if (!t || (t.kind !== 'subtitles' && t.kind !== 'captions')) continue;
+          t.mode = trackId === `native-${i}` ? 'showing' : 'disabled';
+        }
+      }
+      renderTrackPicker();
+    };
+
+    ccWrap = pipDoc.createElement('div');
+    ccWrap.className = 'fp-cc-wrap';
+    ccWrap.hidden = true;
+
+    ccBtn = pipDoc.createElement('button');
+    ccBtn.type = 'button';
+    ccBtn.className = 'fp-btn';
+    ccBtn.setAttribute('aria-label', 'Subtitle track');
+    ccBtn.title = 'Switch subtitle track';
+    setButtonIcon(pipDoc, ccBtn, 'cc');
+
+    ccMenu = pipDoc.createElement('div');
+    ccMenu.className = 'fp-track-menu';
+    ccMenu.hidden = true;
+
+    ccBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (ccMenu) ccMenu.hidden = !ccMenu.hidden;
+    });
+
+    const onDocCloseMenu = () => {
+      if (ccMenu && !ccMenu.hidden) ccMenu.hidden = true;
+    };
+    pipDoc.addEventListener('click', onDocCloseMenu);
+    this.cleanupFns.push(() => pipDoc.removeEventListener('click', onDocCloseMenu));
+
+    ccWrap.append(ccBtn, ccMenu);
+    rightGroup.appendChild(ccWrap);
+
+    let lastTrackSig = '';
+    const renderTrackPicker = () => {
+      if (!ccWrap || !ccBtn || !ccMenu) return;
+      const tracks = resolveTrackOptions();
+      if (tracks.length === 0) {
+        ccWrap.hidden = true;
+        return;
+      }
+      ccWrap.hidden = false;
+      const anyActive = tracks.some((t) => t.active);
+      ccBtn.dataset.active = anyActive ? 'true' : 'false';
+
+      const sig = tracks.map((t) => `${t.id}:${t.label}:${t.active ? 1 : 0}`).join('|');
+      if (sig === lastTrackSig) return;
+      lastTrackSig = sig;
+
+      ccMenu.textContent = '';
+      const appendOption = (id: string | null, label: string, active: boolean) => {
+        const item = pipDoc.createElement('button');
+        item.type = 'button';
+        item.className = 'fp-track-item';
+        item.dataset.active = active ? 'true' : 'false';
+        const dot = pipDoc.createElement('span');
+        dot.className = 'fp-track-dot';
+        const text = pipDoc.createElement('span');
+        text.textContent = label;
+        item.append(dot, text);
+        item.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          selectTrackOption(id);
+          if (ccMenu) ccMenu.hidden = true;
+        });
+        ccMenu?.appendChild(item);
+      };
+
+      appendOption(null, 'Off', !anyActive);
+      for (const track of tracks) {
+        appendOption(track.id, track.label, track.active);
+      }
+    };
+    renderTrackPicker();
 
     let lastActionsSignature = '';
     const renderAdapterActions = () => {
@@ -911,12 +1072,22 @@ export class DocumentPiPEngine {
           playBtn.setAttribute('aria-label', isPaused ? 'Play' : 'Pause');
         }
 
-        const isMuted = video.muted;
+        const level = Math.max(0, Math.min(maxVol, getEffectiveVolume()));
+        const isMuted = video.muted || level === 0;
         if (muteBtn && lastMuteState !== isMuted) {
           lastMuteState = isMuted;
           setButtonIcon(pipDoc, muteBtn, isMuted ? 'muted' : 'volume');
           muteBtn.setAttribute('aria-label', isMuted ? 'Unmute' : 'Mute');
         }
+        if (volSlider && pipDoc.activeElement !== volSlider) {
+          volSlider.value = String(isMuted ? 0 : level);
+          volSlider.dataset.boost = level > 1.001 ? 'true' : 'false';
+        }
+        if (volPctEl) {
+          volPctEl.textContent = `${Math.round((isMuted ? 0 : level) * 100)}%`;
+          volPctEl.dataset.boost = level > 1.001 ? 'true' : 'false';
+        }
+        renderTrackPicker();
 
         if (speedBtn) {
           speedBtn.textContent = `${clampRate(video.playbackRate || 1)}×`;
@@ -1200,5 +1371,29 @@ export class DocumentPiPEngine {
     if (session.video) {
       session.video.muted = !session.video.muted;
     }
+  }
+
+  private performSetVolume(session: AdapterSession, level: number): void {
+    const maxVol = session.maxVolume ?? 1;
+    const clamped = Math.max(0, Math.min(maxVol, Number.isFinite(level) ? level : 1));
+    if (session.setVolume) {
+      session.setVolume(clamped);
+      return;
+    }
+    if (session.video) {
+      session.video.muted = clamped === 0;
+      session.video.volume = Math.min(1, clamped);
+    }
+  }
+
+  private performVolumeDelta(session: AdapterSession, delta: number): void {
+    const current = session.getVolume
+      ? session.getVolume()
+      : session.video
+        ? session.video.muted
+          ? 0
+          : session.video.volume
+        : 1;
+    this.performSetVolume(session, current + delta);
   }
 }
