@@ -291,6 +291,7 @@ export default function App() {
   const pickPromoted = Boolean(status && !isFloating && !canPop);
   const firstPreset = status?.presets.find((p) => p.available) ?? null;
   const isOtt = Boolean(status && (status.adapter.id === 'ott' || status.pip.drmProtected));
+  const isShorts = Boolean(status && status.adapter.id === 'shorts');
   const progressPct =
     status && typeof status.media.progress === 'number'
       ? Math.round(Math.max(0, Math.min(1, status.media.progress)) * 100)
@@ -393,7 +394,20 @@ export default function App() {
               <span>Auto-PiP</span>
             </button>
 
-            {isOtt ? (
+            {isShorts ? (
+              <button
+                type="button"
+                class={`fp-chip ${status.siteConfig.autoScroll ? 'lit' : ''}`}
+                aria-pressed={status.siteConfig.autoScroll}
+                title="Automatically scroll to the next Short or Reel when playback finishes"
+                onClick={() =>
+                  void handleSiteOverride({ autoScroll: !status.siteConfig.autoScroll })
+                }
+              >
+                <span class={`fp-dot ${status.siteConfig.autoScroll ? 'on' : ''}`} />
+                <span>Auto-Scroll</span>
+              </button>
+            ) : isOtt ? (
               <button
                 type="button"
                 class={`fp-chip ${status.siteConfig.drmSafeMode ? 'lit' : ''}`}
