@@ -17,6 +17,7 @@ export interface ActivePiPState {
 
 export type SiteBrandId =
   | 'youtube'
+  | 'instagram'
   | 'netflix'
   | 'prime'
   | 'hotstar'
