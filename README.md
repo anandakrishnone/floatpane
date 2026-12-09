@@ -101,7 +101,7 @@ Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, a
 | Site Group | Automatic Behavior |
 | :--- | :--- |
 | **YouTube** | Frameless video PiP by default, plus chapters on scrubber, speed presets, mirrored captions, Skip Ad, playlist prev/next, Live Chat and Comments pop-out. |
-| **YouTube Shorts &amp; Instagram Reels** | 0px-bar Frameless portrait PiP with Media Session prev/next navigation, live clip handoff, and loop-aware Auto-Scroll toggle switch. |
+| **YouTube Shorts &amp; Instagram Reels** | Custom 9:16 portrait PiP with clean bottom controls (Play/Pause, Mute, Prev/Next, scroll-wheel navigation, and an animated in-window Auto-Scroll switch) and live multi-video Reel handoff. |
 | **Netflix, Prime Video, JioHotstar &amp; ZEE5** | DRM-safe frameless playback by default, exact provider detection (`netflix.com`, `primevideo.com`, `jiohotstar.com`, `hotstar.com`, `jiocinema.com`, `zee5.com`), toggleable Document PiP with live mirrored subtitles, Skip Intro, and Next Episode controls. |
 | **Google Meet, Zoom Web &amp; Teams** | Floating call video with live Mic, Camera, Raise Hand, and Leave Call bindings. |
 | **Twitch &amp; Kick** | Floating live stream paired with a toggleable Live Chat side drawer and Clip action. |
@@ -181,7 +181,7 @@ pnpm install        # Install dependencies and prepare WXT types
 pnpm dev            # Chrome / Chromium dev build with HMR
 pnpm dev:firefox    # Firefox dev build
 pnpm compile        # Strict TypeScript check (tsc --noEmit)
-pnpm test           # Run 14 Vitest unit & component suites (73 tests)
+pnpm test           # Run 14 Vitest unit & component suites (74 tests)
 pnpm build          # Production Chrome MV3 bundle (.output/chrome-mv3)
 pnpm build:firefox  # Production Firefox MV2 bundle (.output/firefox-mv2)
 pnpm zip            # Package Chrome Web Store submission ZIP
