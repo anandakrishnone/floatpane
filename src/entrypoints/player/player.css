@@ -750,6 +750,13 @@ button {
   background: rgba(255, 255, 255, 0.18);
 }
 
+.fp-popover-note {
+  padding: 5px 8px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
 /* Playlist Sidebar */
 .fp-playlist {
   width: 300px;
