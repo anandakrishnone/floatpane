@@ -16,6 +16,11 @@ import {
 } from '../types/settings';
 import { AdapterRegistry } from '../adapters/registry';
 import { getOttProviderLabel } from '../adapters/ott';
+import {
+  detectShortsPlatform,
+  findActiveShortVideo,
+  ShortsAutoScroller,
+} from '../adapters/shorts';
 import { universalAdapter } from '../adapters/universal';
 import { getSettings, updateSiteOverride, watchSettings } from '../shared/storage';
 import { describeElement } from '../shared/dom';
@@ -39,6 +44,7 @@ export class FloatPaneController {
   private readonly videoPiP: VideoPiPEngine;
   private readonly picker: ElementPicker;
   private readonly autoPiP: AutoPiPManager;
+  private readonly shortsScroller: ShortsAutoScroller;
   private readonly spaWatcher: SpaWatcher;
 
   private settings: FloatPaneSettings = structuredClone(DEFAULT_SETTINGS);
@@ -56,8 +62,17 @@ export class FloatPaneController {
     this.videoPiP = new VideoPiPEngine(doc);
     this.picker = new ElementPicker(doc, win);
     this.autoPiP = new AutoPiPManager();
+    this.shortsScroller = new ShortsAutoScroller(
+      doc,
+      win,
+      () =>
+        this.docPiP.getActiveVideo() ??
+        findActiveShortVideo(doc, win, detectShortsPlatform(new URL(win.location.href))),
+      () => detectShortsPlatform(new URL(win.location.href)),
+    );
     this.spaWatcher = new SpaWatcher(win, doc, () => {
       this.syncAutoPiP();
+      this.syncAutoScroll();
     });
   }
 
@@ -66,9 +81,11 @@ export class FloatPaneController {
     this.unwatchSettings = watchSettings((next) => {
       this.settings = next;
       this.syncAutoPiP();
+      this.syncAutoScroll();
     });
     this.spaWatcher.start();
     this.syncAutoPiP();
+    this.syncAutoScroll();
   }
 
   destroy(): void {
@@ -76,6 +93,7 @@ export class FloatPaneController {
     this.docPiP.close();
     void this.videoPiP.close();
     this.autoPiP.disable();
+    this.shortsScroller.stop();
     this.spaWatcher.stop();
     this.unwatchSettings?.();
     this.unwatchSettings = null;
@@ -150,6 +168,7 @@ export class FloatPaneController {
     const host = url.hostname.toLowerCase();
     if (host === 'music.youtube.com') return 'ytmusic';
     if (host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be') return 'youtube';
+    if (host === 'instagram.com' || host.endsWith('.instagram.com')) return 'instagram';
     if (host === 'netflix.com' || host.endsWith('.netflix.com')) return 'netflix';
     if (host === 'primevideo.com' || host.endsWith('.primevideo.com') || host.includes('amazon.')) return 'prime';
     if (
@@ -239,12 +258,17 @@ export class FloatPaneController {
     }
 
     const totalVideos = videos.length + iframeVideoCount;
+    const shortsPlatform = adapter.id === 'shorts' ? detectShortsPlatform(url) : null;
     const siteLabel =
       adapter.id === 'universal'
         ? url.hostname
         : adapter.id === 'ott'
           ? (getOttProviderLabel(url) ?? adapter.name)
-          : adapter.name;
+          : shortsPlatform === 'youtube-shorts'
+            ? 'YouTube Shorts'
+            : shortsPlatform === 'instagram-reels'
+              ? 'Instagram Reels'
+              : adapter.name;
     let subtitle = '';
     if (this.currentState.active) {
       subtitle = `Floating · ${this.currentState.mode === 'document' ? 'Enhanced' : 'Video PiP'}`;
@@ -262,7 +286,9 @@ export class FloatPaneController {
     }
 
     let ctaLabel = 'Float Video';
-    if (adapter.id === 'meetings') ctaLabel = 'Float Call';
+    if (shortsPlatform === 'youtube-shorts') ctaLabel = 'Float Short';
+    else if (shortsPlatform === 'instagram-reels') ctaLabel = 'Float Reel';
+    else if (adapter.id === 'meetings') ctaLabel = 'Float Call';
     else if (adapter.id === 'music') ctaLabel = 'Mini-Player';
     else if (adapter.id === 'productivity') ctaLabel = 'Float Panel';
     else if (totalVideos === 0) ctaLabel = 'Float Page';
@@ -301,6 +327,7 @@ export class FloatPaneController {
       settings: this.settings,
       siteConfig: effectiveSiteConfig,
       presetId,
+      onUpdateSiteOverride: (patch) => this.updateOverride(url.hostname, patch),
     });
 
     // Fallback to universal adapter if a site adapter had no matched session (e.g. embedded video on GitHub)
@@ -386,6 +413,7 @@ export class FloatPaneController {
   async updateOverride(hostname: string, override: Partial<SiteOverride>): Promise<void> {
     this.settings = await updateSiteOverride(hostname, override);
     this.syncAutoPiP();
+    this.syncAutoScroll();
   }
 
   private async openSession(
@@ -398,6 +426,7 @@ export class FloatPaneController {
       session.presentation === 'video-pip-only' ||
       (preferredMode === 'video' &&
         session.adapterId !== 'ott' &&
+        session.adapterId !== 'shorts' &&
         session.presentation === 'reparent-video' &&
         Boolean(session.video));
 
@@ -476,6 +505,14 @@ export class FloatPaneController {
       const msg = err instanceof Error ? err.message : 'Native Video PiP failed.';
       return { ok: false, error: msg };
     }
+  }
+
+  private syncAutoScroll(): void {
+    const url = new URL(this.win.location.href);
+    const platform = detectShortsPlatform(url);
+    const siteConfig = resolveSiteConfig(this.settings, url.hostname);
+    const active = Boolean(platform && siteConfig.enabled && siteConfig.autoScroll);
+    this.shortsScroller.setEnabled(active);
   }
 
   private syncAutoPiP(): void {
