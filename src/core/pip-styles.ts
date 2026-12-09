@@ -541,6 +541,90 @@ html, body {
   flex-shrink: 0;
 }
 
+/* Purpose-built Portrait Shorts & Reels Dock + Animated Monochrome Auto-Scroll Switch */
+.fp-dock-shorts {
+  padding: 26px 12px 10px;
+  gap: 7px;
+}
+
+.fp-dock-shorts .fp-controls-row {
+  gap: 8px;
+}
+
+.fp-dock-shorts .fp-controls-group {
+  gap: 4px;
+}
+
+.fp-auto-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 7px 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.8);
+  font-family: var(--fp-font);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 180ms var(--fp-ease-out), border-color 180ms var(--fp-ease-out),
+    color 160ms var(--fp-ease-out), transform 180ms var(--fp-ease-spring);
+}
+
+.fp-auto-switch:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.fp-auto-switch:active {
+  transform: scale(0.95);
+}
+
+.fp-auto-switch[data-active="true"] {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.fp-switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
+  transition: background 180ms var(--fp-ease-out), border-color 180ms var(--fp-ease-out);
+}
+
+.fp-auto-switch[data-active="true"] .fp-switch-track {
+  background: #f4f4f5;
+  border-color: #f4f4f5;
+}
+
+.fp-switch-thumb {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  transition: transform 220ms var(--fp-ease-spring), background 160ms var(--fp-ease-out);
+}
+
+.fp-auto-switch[data-active="true"] .fp-switch-thumb {
+  transform: translateX(12px);
+  background: #09090b;
+}
+
 /* Optional Side Panel (Twitch / YouTube Live Chat) */
 .fp-side-panel {
   width: 280px;
