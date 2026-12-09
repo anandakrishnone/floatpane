@@ -232,7 +232,10 @@ export class FloatPaneController {
       .replace(/\s*[-|·]\s*(YouTube|Netflix|Prime Video|JioHotstar|Hotstar|ZEE5|Twitch|Spotify|Google Meet)$/i, '')
       .trim();
 
-    let isPlaying = Boolean(best?.playing);
+    const activeVideo = previewSession?.video ?? best?.video ?? null;
+    let isPlaying = activeVideo
+      ? !activeVideo.paused && !activeVideo.ended && activeVideo.readyState >= 2
+      : Boolean(best?.playing);
     let progress: number | null = null;
     let timePart = '';
 
@@ -259,9 +262,12 @@ export class FloatPaneController {
       }
     }
 
-    const activeVideo = previewSession?.video ?? best?.video ?? null;
     if (activeVideo) {
-      if (Number.isFinite(activeVideo.duration) && activeVideo.duration > 0) {
+      const finiteDur =
+        Number.isFinite(activeVideo.duration) &&
+        activeVideo.duration > 0 &&
+        activeVideo.duration < 86400 * 7;
+      if (finiteDur) {
         progress = Math.max(0, Math.min(1, activeVideo.currentTime / activeVideo.duration));
         timePart = formatTime(activeVideo.currentTime);
       } else if (isPlaying) {
