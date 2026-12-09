@@ -267,4 +267,49 @@ describe('DocumentPiPEngine', () => {
 
     engine.close();
   });
+
+  it('keeps volume slider working via session.getVolume/setVolume even when host video is muted', async () => {
+    const { mockWin, pipDoc } = createMockPiPWindow();
+    Object.defineProperty(window, 'documentPictureInPicture', {
+      configurable: true,
+      value: {
+        requestWindow: vi.fn().mockResolvedValue(mockWin),
+      },
+    });
+
+    const video = document.createElement('video');
+    video.muted = true;
+    document.body.appendChild(video);
+
+    let customVol = 1;
+    const engine = new DocumentPiPEngine(window, document);
+    await engine.open({
+      session: {
+        adapterId: 'universal',
+        presentation: 'reparent-video',
+        title: 'Multi-Audio MKV',
+        targetElement: video,
+        video,
+        maxVolume: 2,
+        getVolume: () => customVol,
+        setVolume: (v) => {
+          customVol = v;
+        },
+      },
+      settings: DEFAULT_SETTINGS,
+      sizeKey: 'universal:reparent-video',
+    });
+
+    const slider = pipDoc.querySelector<HTMLInputElement>('.fp-vol-slider');
+    const pct = pipDoc.querySelector<HTMLSpanElement>('.fp-vol-pct');
+    expect(slider?.value).toBe('1');
+    expect(pct?.textContent).toBe('100%');
+
+    slider!.value = '1.5';
+    slider!.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(customVol).toBe(1.5);
+    expect(pct?.textContent).toBe('150%');
+
+    engine.close();
+  });
 });
