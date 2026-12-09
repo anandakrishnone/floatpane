@@ -607,14 +607,19 @@ export class MkvStreamEngine {
     this.anchorCtxTime = this.audioCtx?.currentTime ?? 0;
     this.nextScheduledCtxTime = this.anchorCtxTime + 0.04;
 
+    if (this.textSubTrackMap.size > 0 && targetMedia > 2) {
+      void this.primeSubtitlesAt(targetMedia);
+    }
+
     await this.pump(gen, true);
   }
 
   public async primeSubtitlesAt(timeSec: number): Promise<void> {
     if (this.textSubTrackMap.size === 0) return;
     const wanted = new Set<number>(this.textSubTrackMap.keys());
-    let off = findClusterOffsetForTime(this.meta, Math.max(0, timeSec - 1));
-    for (let i = 0; i < 2; i += 1) {
+    // Look back 6 seconds so multi-second subtitle cues spanning a cluster boundary appear immediately
+    let off = findClusterOffsetForTime(this.meta, Math.max(0, timeSec - 6));
+    for (let i = 0; i < 3; i += 1) {
       const res = await readNextClusterPackets(this.blob, this.meta, off, wanted);
       this.ingestSubtitlePackets(res.packets);
       off = res.nextOffset;
