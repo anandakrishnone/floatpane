@@ -11,7 +11,12 @@ import {
   type ParsedSubtitleTrack,
 } from '../../shared/subtitles';
 import { clampRate, formatTime } from '../../shared/time';
-import type { AdapterSession, PiPAction, SubtitleTrackOption } from '../../types/adapter';
+import type {
+  AdapterSession,
+  AudioTrackOption,
+  PiPAction,
+  SubtitleTrackOption,
+} from '../../types/adapter';
 import { DEFAULT_SETTINGS, type FloatPaneSettings } from '../../types/settings';
 
 interface LocalMediaItem {
@@ -26,6 +31,12 @@ interface AudioTrackItem {
   index: number;
   label: string;
   enabled: boolean;
+}
+
+interface ExternalAudioTrack {
+  id: string;
+  label: string;
+  url: string;
 }
 
 type FitMode = 'contain' | 'fill' | '16-9' | '21-9';
@@ -68,6 +79,9 @@ export default function App() {
   const [subDelay, setSubDelay] = useState<number>(0);
   const [nativeSubCount, setNativeSubCount] = useState<number>(0);
   const [audioTracks, setAudioTracks] = useState<AudioTrackItem[]>([]);
+  const [extAudioTracks, setExtAudioTracks] = useState<ExternalAudioTrack[]>([]);
+  const [activeAudioId, setActiveAudioId] = useState<string>('native-0');
+  const [audioDelay, setAudioDelay] = useState<number>(0);
 
   const [paused, setPaused] = useState<boolean>(true);
   const [currentTime, setCurrentTime] = useState<number>(0);
@@ -90,9 +104,12 @@ export default function App() {
 
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const extAudioRef = useRef<HTMLAudioElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const subInputRef = useRef<HTMLInputElement>(null);
+  const audioInputRef = useRef<HTMLInputElement>(null);
   const boostRef = useRef<AudioBoostController | null>(null);
+  const extBoostRef = useRef<AudioBoostController | null>(null);
   const docPiPRef = useRef<DocumentPiPEngine | null>(null);
   const videoPiPRef = useRef<VideoPiPEngine | null>(null);
   const hideHudTimer = useRef<number | null>(null);
@@ -106,6 +123,10 @@ export default function App() {
   const playlistRef = useRef<LocalMediaItem[]>(playlist);
   const activeIndexRef = useRef<number>(activeIndex);
   const settingsRef = useRef<FloatPaneSettings>(settings);
+  const audioTracksRef = useRef<AudioTrackItem[]>(audioTracks);
+  const extAudioTracksRef = useRef<ExternalAudioTrack[]>(extAudioTracks);
+  const activeAudioIdRef = useRef<string>(activeAudioId);
+  const audioDelayRef = useRef<number>(audioDelay);
 
   subTracksRef.current = subTracks;
   activeSubIdRef.current = activeSubId;
@@ -113,6 +134,10 @@ export default function App() {
   playlistRef.current = playlist;
   activeIndexRef.current = activeIndex;
   settingsRef.current = settings;
+  audioTracksRef.current = audioTracks;
+  extAudioTracksRef.current = extAudioTracks;
+  activeAudioIdRef.current = activeAudioId;
+  audioDelayRef.current = audioDelay;
 
   const activeItem = playlist[activeIndex] ?? null;
 
@@ -144,8 +169,12 @@ export default function App() {
       docPiPRef.current?.close();
       void videoPiPRef.current?.close();
       boostRef.current?.destroy();
+      extBoostRef.current?.destroy();
       for (const item of playlistRef.current) {
         URL.revokeObjectURL(item.url);
+      }
+      for (const track of extAudioTracksRef.current) {
+        URL.revokeObjectURL(track.url);
       }
     };
   }, []);
@@ -161,6 +190,18 @@ export default function App() {
       boostRef.current = null;
     };
   }, [Boolean(activeItem)]);
+
+  // Attach secondary AudioBoostController for external synced audio tracks
+  useEffect(() => {
+    const aud = extAudioRef.current;
+    if (!aud) return;
+    const boost = new AudioBoostController(aud);
+    extBoostRef.current = boost;
+    return () => {
+      boost.destroy();
+      extBoostRef.current = null;
+    };
+  }, []);
 
   // Compute live caption text from active parsed track (or native HTML5 textTracks)
   const activeCueText = useMemo(() => {
@@ -179,14 +220,50 @@ export default function App() {
     }
   }, [activeCueText]);
 
+  const isUsingExternalAudio = () => activeAudioIdRef.current.startsWith('ext-audio-');
+
+  const syncExternalAudio = (forceTime = false) => {
+    const vid = videoRef.current;
+    const aud = extAudioRef.current;
+    if (!vid || !aud) return;
+    if (!isUsingExternalAudio()) {
+      if (!aud.paused) aud.pause();
+      return;
+    }
+    const target = Math.max(0, vid.currentTime - audioDelayRef.current);
+    if (forceTime || Math.abs(aud.currentTime - target) > 0.08) {
+      try {
+        aud.currentTime = target;
+      } catch {
+        // Ignore seek before metadata ready
+      }
+    }
+    aud.playbackRate = vid.playbackRate;
+    if (vid.paused) {
+      if (!aud.paused) aud.pause();
+    } else if (aud.paused && aud.src) {
+      void aud.play().catch(() => undefined);
+    }
+  };
+
   const applyVolume = (nextLevel: number, announce = false) => {
     const clamped = Math.max(0, Math.min(2, Math.round(nextLevel * 100) / 100));
-    const boost = boostRef.current;
-    if (boost) {
-      boost.setLevel(clamped);
-    } else if (videoRef.current) {
-      videoRef.current.muted = clamped === 0;
-      videoRef.current.volume = Math.min(1, clamped);
+    if (isUsingExternalAudio()) {
+      if (videoRef.current) videoRef.current.muted = true;
+      if (extBoostRef.current) {
+        extBoostRef.current.setLevel(clamped);
+      } else if (extAudioRef.current) {
+        extAudioRef.current.muted = clamped === 0;
+        extAudioRef.current.volume = Math.min(1, clamped);
+      }
+    } else {
+      const boost = boostRef.current;
+      if (boost) {
+        boost.setLevel(clamped);
+      } else if (videoRef.current) {
+        videoRef.current.muted = clamped === 0;
+        videoRef.current.volume = Math.min(1, clamped);
+      }
     }
     setVolume(clamped);
     setMuted(clamped === 0);
@@ -197,19 +274,19 @@ export default function App() {
   };
 
   const toggleMute = () => {
-    const boost = boostRef.current;
-    if (boost) {
-      const nextMuted = boost.toggleMute();
+    const activeBoost = isUsingExternalAudio() ? extBoostRef.current : boostRef.current;
+    if (activeBoost) {
+      const nextMuted = activeBoost.toggleMute();
       setMuted(nextMuted);
-      setVolume(boost.getLevel());
-      showOsd(nextMuted ? 'Muted' : `Volume ${Math.round(boost.getLevel() * 100)}%`);
+      setVolume(activeBoost.getLevel());
+      showOsd(nextMuted ? 'Muted' : `Volume ${Math.round(activeBoost.getLevel() * 100)}%`);
       return;
     }
-    const vid = videoRef.current;
-    if (!vid) return;
-    vid.muted = !vid.muted;
-    setMuted(vid.muted);
-    showOsd(vid.muted ? 'Muted' : `Volume ${Math.round(vid.volume * 100)}%`);
+    const media = isUsingExternalAudio() ? extAudioRef.current : videoRef.current;
+    if (!media) return;
+    media.muted = !media.muted;
+    setMuted(media.muted);
+    showOsd(media.muted ? 'Muted' : `Volume ${Math.round(media.volume * 100)}%`);
   };
 
   const togglePlay = () => {
@@ -334,17 +411,109 @@ export default function App() {
     }
   };
 
-  const selectAudioTrack = (index: number) => {
-    const vid = videoRef.current as ExtendedMediaElement | null;
-    if (!vid?.audioTracks) return;
-    for (let i = 0; i < vid.audioTracks.length; i += 1) {
-      const t = vid.audioTracks[i];
-      if (t) t.enabled = i === index;
+  const buildAudioOptions = (): AudioTrackOption[] => {
+    const opts: AudioTrackOption[] = [];
+    if (audioTracksRef.current.length > 0) {
+      for (const t of audioTracksRef.current) {
+        const id = `native-${t.index}`;
+        opts.push({
+          id,
+          label: t.label,
+          active: activeAudioIdRef.current === id,
+        });
+      }
+    } else {
+      opts.push({
+        id: 'native-0',
+        label: 'Original (Embedded)',
+        active: activeAudioIdRef.current === 'native-0',
+      });
     }
-    syncNativeTracks();
-    const chosen = audioTracks[index];
-    if (chosen) showOsd(`Audio: ${chosen.label}`);
+
+    for (const ext of extAudioTracksRef.current) {
+      opts.push({
+        id: ext.id,
+        label: ext.label,
+        active: activeAudioIdRef.current === ext.id,
+      });
+    }
+    return opts;
+  };
+
+  const selectAudioTrackById = (trackId: string) => {
+    activeAudioIdRef.current = trackId;
+    setActiveAudioId(trackId);
+    const vid = videoRef.current as ExtendedMediaElement | null;
+    const aud = extAudioRef.current;
+
+    if (trackId.startsWith('ext-audio-')) {
+      const ext = extAudioTracksRef.current.find((t) => t.id === trackId);
+      if (vid) vid.muted = true;
+      if (aud && ext) {
+        if (aud.src !== ext.url) aud.src = ext.url;
+        syncExternalAudio(true);
+        if (extBoostRef.current) {
+          extBoostRef.current.setLevel(muted ? 0 : volume);
+        } else {
+          aud.muted = muted;
+          aud.volume = Math.min(1, volume);
+        }
+        showOsd(`Audio: ${ext.label}`);
+      }
+    } else {
+      if (aud) aud.pause();
+      const idx = Number(trackId.replace('native-', '')) || 0;
+      if (vid?.audioTracks && vid.audioTracks.length > 0) {
+        for (let i = 0; i < vid.audioTracks.length; i += 1) {
+          const t = vid.audioTracks[i];
+          if (t) t.enabled = i === idx;
+        }
+        syncNativeTracks();
+      }
+      if (vid) {
+        applyVolume(muted ? 0 : volume, false);
+      }
+      const chosen = buildAudioOptions().find((o) => o.id === trackId);
+      showOsd(`Audio: ${chosen?.label ?? 'Original (Embedded)'}`);
+    }
     setOpenMenu('none');
+  };
+
+  const cycleAudioTracks = () => {
+    const opts = buildAudioOptions();
+    if (opts.length < 2) {
+      showOsd('1 audio track · Load external audio via Audio menu');
+      return;
+    }
+    const curIdx = opts.findIndex((o) => o.active);
+    const next = opts[(curIdx + 1) % opts.length];
+    if (next) selectAudioTrackById(next.id);
+  };
+
+  const adjustAudioDelay = (delta: number) => {
+    setAudioDelay((prev) => {
+      const next = Math.round((prev + delta) * 10) / 10;
+      audioDelayRef.current = next;
+      syncExternalAudio(true);
+      showOsd(`Audio sync ${next >= 0 ? '+' : ''}${next.toFixed(1)}s`);
+      return next;
+    });
+  };
+
+  const addExternalAudioFiles = (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    const added: ExternalAudioTrack[] = files.map((f) => ({
+      id: `ext-audio-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      label: f.name.replace(/\.[^.]+$/, '') || f.name,
+      url: URL.createObjectURL(f),
+    }));
+    const first = added[0];
+    if (!first) return;
+    const nextList = [...extAudioTracksRef.current, ...added];
+    extAudioTracksRef.current = nextList;
+    setExtAudioTracks(nextList);
+    selectAudioTrackById(first.id);
   };
 
   const ingestFiles = async (fileList: FileList | File[]) => {
@@ -505,6 +674,8 @@ export default function App() {
       actions: buildPiPActions,
       subtitleTracks: () => buildSubtitleOptions(),
       selectSubtitleTrack: (id) => selectSubtitleTrack(id),
+      audioTracks: () => buildAudioOptions(),
+      selectAudioTrack: (id) => selectAudioTrackById(id),
       captionObserver: (onChange) => {
         captionListenersRef.current.add(onChange);
         const parsed = subTracksRef.current.find((t) => t.id === activeSubIdRef.current);
@@ -577,6 +748,9 @@ export default function App() {
       } else if (k === 'v') {
         e.preventDefault();
         cycleSubtitles();
+      } else if (k === 'b') {
+        e.preventDefault();
+        cycleAudioTracks();
       } else if (k === 'g') {
         e.preventDefault();
         adjustSubDelay(-0.1);
@@ -678,6 +852,19 @@ export default function App() {
           (e.currentTarget as HTMLInputElement).value = '';
         }}
       />
+      <input
+        ref={audioInputRef}
+        type="file"
+        multiple
+        hidden
+        accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus"
+        onChange={(e) => {
+          const files = (e.currentTarget as HTMLInputElement).files;
+          if (files?.length) addExternalAudioFiles(files);
+          (e.currentTarget as HTMLInputElement).value = '';
+        }}
+      />
+      <audio ref={extAudioRef} preload="auto" style={{ display: 'none' }} />
 
       {draggingFiles && (
         <div class="fp-drop-overlay">
@@ -764,15 +951,20 @@ export default function App() {
               }}
               onTimeUpdate={(e) => {
                 setCurrentTime((e.currentTarget as HTMLVideoElement).currentTime);
+                syncExternalAudio(false);
               }}
               onPlay={() => {
                 setPaused(false);
+                syncExternalAudio(true);
                 wakeHud();
               }}
               onPause={() => {
                 setPaused(true);
+                syncExternalAudio(false);
                 setHudVisible(true);
               }}
+              onSeeked={() => syncExternalAudio(true)}
+              onRateChange={() => syncExternalAudio(false)}
               onEnded={() => {
                 if (!loop && activeIndex + 1 < playlist.length) {
                   playIndex(activeIndex + 1);
@@ -1026,37 +1218,87 @@ export default function App() {
                 </div>
 
                 <div class="fp-ctrl-group">
-                  {/* Audio Track Selector (when multiple tracks exist) */}
-                  {audioTracks.length > 1 && (
-                    <div class="fp-menu-anchor">
-                      <button
-                        type="button"
-                        class={`fp-icon-btn ${openMenu === 'audio' ? 'active' : ''}`}
-                        aria-label="Audio tracks"
-                        onClick={() => setOpenMenu((m) => (m === 'audio' ? 'none' : 'audio'))}
-                      >
-                        Audio
-                      </button>
-                      {openMenu === 'audio' && (
-                        <div class="fp-popover">
-                          <div class="fp-popover-title">Audio Track</div>
-                          {audioTracks.map((t) => (
-                            <button
-                              key={t.index}
-                              type="button"
-                              class={`fp-menu-item ${t.enabled ? 'active' : ''}`}
-                              onClick={() => selectAudioTrack(t.index)}
-                            >
-                              <span class="left">
-                                <span class="fp-menu-dot" />
-                                <span class="label">{t.label}</span>
-                              </span>
-                            </button>
-                          ))}
+                  {/* Audio Track Selector (embedded multi-audio + external synced audio tracks) */}
+                  <div class="fp-menu-anchor">
+                    <button
+                      type="button"
+                      class={`fp-icon-btn ${openMenu === 'audio' || isUsingExternalAudio() ? 'active' : ''}`}
+                      aria-label="Audio tracks"
+                      title="Audio tracks & sync (B to cycle)"
+                      onClick={() => setOpenMenu((m) => (m === 'audio' ? 'none' : 'audio'))}
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
+                        <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
+                      </svg>
+                    </button>
+                    {openMenu === 'audio' && (
+                      <div class="fp-popover">
+                        <div class="fp-popover-title">
+                          Audio Tracks ({buildAudioOptions().length})
                         </div>
-                      )}
-                    </div>
-                  )}
+                        {buildAudioOptions().map((track) => (
+                          <button
+                            key={track.id}
+                            type="button"
+                            class={`fp-menu-item ${track.active ? 'active' : ''}`}
+                            onClick={() => selectAudioTrackById(track.id)}
+                          >
+                            <span class="left">
+                              <span class="fp-menu-dot" />
+                              <span class="label">{track.label}</span>
+                            </span>
+                          </button>
+                        ))}
+                        {isUsingExternalAudio() && (
+                          <>
+                            <div class="fp-menu-divider" />
+                            <div class="fp-delay-row">
+                              <span>Sync {audioDelay >= 0 ? `+${audioDelay.toFixed(1)}s` : `${audioDelay.toFixed(1)}s`}</span>
+                              <div class="fp-delay-btns">
+                                <button type="button" class="fp-delay-btn" onClick={() => adjustAudioDelay(-0.5)}>
+                                  -0.5
+                                </button>
+                                <button
+                                  type="button"
+                                  class="fp-delay-btn"
+                                  onClick={() => {
+                                    setAudioDelay(0);
+                                    audioDelayRef.current = 0;
+                                    syncExternalAudio(true);
+                                    showOsd('Audio sync 0.0s');
+                                  }}
+                                >
+                                  0
+                                </button>
+                                <button type="button" class="fp-delay-btn" onClick={() => adjustAudioDelay(0.5)}>
+                                  +0.5
+                                </button>
+                              </div>
+                            </div>
+                          </>
+                        )}
+                        <div class="fp-menu-divider" />
+                        <button
+                          type="button"
+                          class="fp-menu-item"
+                          onClick={() => {
+                            setOpenMenu('none');
+                            audioInputRef.current?.click();
+                          }}
+                        >
+                          <span class="left">
+                            <span class="label">+ Load audio track (.mp3 / .m4a)…</span>
+                          </span>
+                        </button>
+                        {audioTracks.length <= 1 && (
+                          <div class="fp-popover-note">
+                            Multi-audio MKV/MP4? Enable browser Experimental Web Platform Features, or load an external audio track above.
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
                   {/* Subtitle Track Picker + Delay Sync + Load .srt/.vtt/.ass */}
                   <div class="fp-menu-anchor">
