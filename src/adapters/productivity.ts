@@ -8,6 +8,17 @@ interface ProductivitySiteRule {
   presets: readonly WidgetPreset[];
 }
 
+function queryVisibleFirst(doc: Document, selectors: readonly string[]): HTMLElement | null {
+  for (const sel of selectors) {
+    const matches = doc.querySelectorAll<HTMLElement>(sel);
+    for (const el of matches) {
+      const rect = el.getBoundingClientRect();
+      if (rect.height > 40 && rect.width > 40) return el;
+    }
+  }
+  return queryFirst<HTMLElement>(doc, selectors);
+}
+
 const PRODUCTIVITY_RULES: readonly ProductivitySiteRule[] = [
   {
     label: 'ChatGPT',
@@ -29,7 +40,7 @@ const PRODUCTIVITY_RULES: readonly ProductivitySiteRule[] = [
         id: 'ai-chat-thread',
         label: 'Claude Conversation',
         description: 'Float the active Claude thread alongside your editor',
-        resolve: (doc) => queryFirst<HTMLElement>(doc, ['main', '[data-testid="chat-thread"]']),
+        resolve: (doc) => queryVisibleFirst(doc, ['[data-testid="chat-thread"]', 'main']),
       },
     ],
   },
@@ -54,8 +65,9 @@ const PRODUCTIVITY_RULES: readonly ProductivitySiteRule[] = [
         label: 'Code / README / PR',
         description: 'Float the active README, file viewer, or PR conversation',
         resolve: (doc) =>
-          queryFirst<HTMLElement>(doc, [
+          queryVisibleFirst(doc, [
             '#readme',
+            'article.markdown-body',
             '#discussion_bucket',
             '[data-testid="code-view"]',
             'main',
