@@ -10,7 +10,6 @@
   --border-strong: rgba(255, 255, 255, 0.18);
   --ink: #f4f4f5;
   --muted: #8a8a93;
-  --green: #22c55e;
   --amber: #f59e0b;
 }
 
@@ -799,26 +798,6 @@ button {
   color: #ffffff;
 }
 
-.fp-icon-btn.has-dot {
-  color: #ffffff;
-}
-
-.fp-icon-btn.has-dot svg {
-  transform: translateY(-1.5px);
-}
-
-.fp-icon-btn.has-dot::after {
-  content: '';
-  position: absolute;
-  bottom: 2.5px;
-  left: 50%;
-  width: 3.5px;
-  height: 3.5px;
-  border-radius: 999px;
-  background: #ffffff;
-  transform: translateX(-50%);
-}
-
 .fp-play-btn {
   color: #ffffff;
 }
@@ -1072,6 +1051,13 @@ button {
   min-width: 0;
 }
 
+.fp-menu-item .right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
 .fp-menu-item .label {
   white-space: nowrap;
   overflow: hidden;
@@ -1086,16 +1072,9 @@ button {
   white-space: nowrap;
 }
 
-.fp-menu-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: transparent;
+.fp-menu-check {
+  color: rgba(255, 255, 255, 0.9);
   flex-shrink: 0;
-}
-
-.fp-menu-item.active .fp-menu-dot {
-  background: var(--green);
 }
 
 .fp-menu-divider {
