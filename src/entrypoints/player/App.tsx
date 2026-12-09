@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { AutoPiPManager } from '../../core/auto-pip';
 import { VideoPiPEngine } from '../../core/video-pip';
 import { AudioBoostController } from '../../shared/audio-boost';
 import {
@@ -7,7 +8,7 @@ import {
   MkvStreamEngine,
 } from '../../shared/mkv-audio-engine';
 import { parseMkvMetadata, type MkvMetadata } from '../../shared/mkv-demuxer';
-import { getSettings } from '../../shared/storage';
+import { getSettings, watchSettings } from '../../shared/storage';
 import {
   findActiveCueText,
   isMediaFilename,
@@ -172,6 +173,11 @@ export default function App() {
   const extBoostRef = useRef<AudioBoostController | null>(null);
   const mkvEngineRef = useRef<MkvStreamEngine | null>(null);
   const videoPiPRef = useRef<VideoPiPEngine | null>(null);
+  const autoPiPRef = useRef<AutoPiPManager | null>(null);
+  const openedByAutoPiPRef = useRef<boolean>(false);
+  const openingPiPRef = useRef<boolean>(false);
+  const passthroughSilencedRef = useRef<boolean>(false);
+  const mkvEngineWantedRef = useRef<boolean>(false);
   const pipTextTrackRef = useRef<TextTrack | null>(null);
   const hideHudTimer = useRef<number | null>(null);
   const osdTimer = useRef<number | null>(null);
@@ -209,6 +215,28 @@ export default function App() {
   mutedRef.current = muted;
 
   const activeItem = playlist[activeIndex] ?? null;
+  const activeItemRef = useRef<LocalMediaItem | null>(null);
+  activeItemRef.current = activeItem;
+
+  const isSyntheticPipTrack = (track: TextTrack): boolean =>
+    track === pipTextTrackRef.current || track.label === 'FloatPane';
+
+  const silenceNativeVideo = (vid: HTMLVideoElement | null, userMuted: boolean) => {
+    if (!vid) return;
+    const routedSilent = boostRef.current?.setPassthroughSilenced(true) ?? false;
+    passthroughSilencedRef.current = routedSilent;
+    if (routedSilent) {
+      vid.volume = 1;
+      vid.muted = userMuted;
+    } else {
+      vid.muted = true;
+    }
+  };
+
+  const releaseNativeVideoSilence = () => {
+    passthroughSilencedRef.current = false;
+    boostRef.current?.setPassthroughSilenced(false);
+  };
 
   const showOsd = (msg: string) => {
     setOsdText(msg);
@@ -228,22 +256,31 @@ export default function App() {
     }, 2400);
   };
 
-  // Load saved FloatPane settings & initialize Frameless PiP engine
+  // Load saved FloatPane settings & initialize Frameless PiP + Auto-PiP engines
   useEffect(() => {
-    void getSettings().then(setSettings).catch(() => undefined);
     videoPiPRef.current = new VideoPiPEngine(document);
+    autoPiPRef.current = new AutoPiPManager();
+    void getSettings().then(setSettings).catch(() => undefined);
+    let unwatch: (() => void) | null = null;
+    try {
+      unwatch = watchSettings(setSettings);
+    } catch {
+      // Ignore outside extension context (e.g. standalone preview)
+    }
 
     return () => {
+      unwatch?.();
+      autoPiPRef.current?.disable();
       void videoPiPRef.current?.close();
       mkvEngineRef.current?.destroy();
       mkvEngineRef.current = null;
       boostRef.current?.destroy();
       extBoostRef.current?.destroy();
       for (const item of playlistRef.current) {
-        URL.revokeObjectURL(item.url);
+        URL.revokeObjectURL?.(item.url);
       }
       for (const track of extAudioTracksRef.current) {
-        URL.revokeObjectURL(track.url);
+        URL.revokeObjectURL?.(track.url);
       }
     };
   }, []);
@@ -276,6 +313,7 @@ export default function App() {
   useEffect(() => {
     mkvEngineRef.current?.destroy();
     mkvEngineRef.current = null;
+    mkvEngineWantedRef.current = false;
     mkvMetaRef.current = null;
     setMkvMeta(null);
     setMkvSubVersion(0);
@@ -285,6 +323,7 @@ export default function App() {
       activeSubIdRef.current = null;
       setActiveSubId(null);
     }
+    releaseNativeVideoSilence();
     if (videoRef.current) {
       videoRef.current.muted = mutedRef.current;
     }
@@ -314,14 +353,20 @@ export default function App() {
           setActiveAudioId(trackId);
           const backend = classifyMkvAudioBackend(defAudio.codecId);
           if (backend === 'eac3-wasm' || backend === 'pcm') {
-            vid.muted = true;
+            mkvEngineWantedRef.current = true;
+            silenceNativeVideo(vid, mutedRef.current);
             engine.setGain(mutedRef.current ? 0 : volumeRef.current);
             engine.setAudioDelay(audioDelayRef.current);
             const ok = await engine.selectAudioTrack(defAudio.trackNumber);
             if (!cancelled && ok) {
+              silenceNativeVideo(vid, mutedRef.current);
+              engine.setGain(mutedRef.current ? 0 : volumeRef.current);
               const countNote =
                 meta.audioTracks.length > 1 ? ` · ${meta.audioTracks.length} audio tracks` : '';
               showOsd(`${defAudio.displayLabel} (${defAudio.badge})${countNote}`);
+            } else if (!cancelled) {
+              mkvEngineWantedRef.current = false;
+              releaseNativeVideoSilence();
             }
           } else if (meta.audioTracks.length > 1) {
             showOsd(`${meta.audioTracks.length} embedded audio tracks`);
@@ -398,7 +443,7 @@ export default function App() {
       }
     }
 
-    track.mode = 'showing';
+    track.mode = activeCueText ? 'showing' : 'hidden';
     const existing = track.cues;
     if (existing) {
       while (existing.length > 0) {
@@ -420,7 +465,8 @@ export default function App() {
   }, [floating, activeCueText]);
 
   const isUsingExternalAudio = () => activeAudioIdRef.current.startsWith('ext-audio-');
-  const isUsingMkvAudio = () => Boolean(mkvEngineRef.current?.isAudioActive());
+  const isUsingMkvAudio = () =>
+    Boolean(mkvEngineRef.current?.isAudioActive() || mkvEngineWantedRef.current);
 
   const syncExternalAudio = (forceTime = false) => {
     const vid = videoRef.current;
@@ -448,11 +494,16 @@ export default function App() {
 
   const applyVolume = (nextLevel: number, announce = false) => {
     const clamped = Math.max(0, Math.min(2, Math.round(nextLevel * 100) / 100));
+    volumeRef.current = clamped;
+    mutedRef.current = clamped === 0;
+    setVolume(clamped);
+    setMuted(clamped === 0);
+
     if (isUsingMkvAudio()) {
-      if (videoRef.current) videoRef.current.muted = true;
+      silenceNativeVideo(videoRef.current, clamped === 0);
       mkvEngineRef.current?.setGain(clamped);
     } else if (isUsingExternalAudio()) {
-      if (videoRef.current) videoRef.current.muted = true;
+      silenceNativeVideo(videoRef.current, clamped === 0);
       if (extBoostRef.current) {
         extBoostRef.current.setLevel(clamped);
       } else if (extAudioRef.current) {
@@ -460,6 +511,7 @@ export default function App() {
         extAudioRef.current.volume = Math.min(1, clamped);
       }
     } else {
+      releaseNativeVideoSilence();
       const boost = boostRef.current;
       if (boost) {
         boost.setLevel(clamped);
@@ -468,10 +520,6 @@ export default function App() {
         videoRef.current.volume = Math.min(1, clamped);
       }
     }
-    volumeRef.current = clamped;
-    mutedRef.current = clamped === 0;
-    setVolume(clamped);
-    setMuted(clamped === 0);
     if (announce) {
       const pct = Math.round(clamped * 100);
       showOsd(pct > 100 ? `Volume ${pct}% (Boost)` : `Volume ${pct}%`);
@@ -488,11 +536,31 @@ export default function App() {
         volumeRef.current = restoreVol;
         setVolume(restoreVol);
       }
+      silenceNativeVideo(videoRef.current, nextMuted);
       mkvEngineRef.current?.setGain(nextMuted ? 0 : restoreVol);
       showOsd(nextMuted ? 'Muted' : `Volume ${Math.round(restoreVol * 100)}%`);
       return;
     }
-    const activeBoost = isUsingExternalAudio() ? extBoostRef.current : boostRef.current;
+    if (isUsingExternalAudio()) {
+      const nextMuted = !mutedRef.current;
+      const restoreVol = volumeRef.current > 0 ? volumeRef.current : 1;
+      mutedRef.current = nextMuted;
+      setMuted(nextMuted);
+      if (!nextMuted && volumeRef.current === 0) {
+        volumeRef.current = restoreVol;
+        setVolume(restoreVol);
+      }
+      silenceNativeVideo(videoRef.current, nextMuted);
+      if (extBoostRef.current) {
+        extBoostRef.current.setLevel(nextMuted ? 0 : restoreVol);
+      } else if (extAudioRef.current) {
+        extAudioRef.current.muted = nextMuted;
+        extAudioRef.current.volume = Math.min(1, restoreVol);
+      }
+      showOsd(nextMuted ? 'Muted' : `Volume ${Math.round(restoreVol * 100)}%`);
+      return;
+    }
+    const activeBoost = boostRef.current;
     if (activeBoost) {
       const nextMuted = activeBoost.toggleMute();
       mutedRef.current = nextMuted;
@@ -502,12 +570,13 @@ export default function App() {
       showOsd(nextMuted ? 'Muted' : `Volume ${Math.round(activeBoost.getLevel() * 100)}%`);
       return;
     }
-    const media = isUsingExternalAudio() ? extAudioRef.current : videoRef.current;
+    const media = videoRef.current;
     if (!media) return;
-    media.muted = !media.muted;
-    mutedRef.current = media.muted;
-    setMuted(media.muted);
-    showOsd(media.muted ? 'Muted' : `Volume ${Math.round(media.volume * 100)}%`);
+    const nextMuted = !media.muted;
+    mutedRef.current = nextMuted;
+    media.muted = nextMuted;
+    setMuted(nextMuted);
+    showOsd(nextMuted ? 'Muted' : `Volume ${Math.round(media.volume * 100)}%`);
   };
 
   const triggerBurst = (kind: 'play' | 'pause') => {
@@ -552,7 +621,9 @@ export default function App() {
     if (vid?.textTracks) {
       for (let i = 0; i < vid.textTracks.length; i += 1) {
         const track = vid.textTracks[i];
-        if (track) track.mode = id === `native-${i}` ? 'showing' : 'disabled';
+        if (track && !isSyntheticPipTrack(track)) {
+          track.mode = id === `native-${i}` ? 'showing' : 'disabled';
+        }
       }
     }
     if (id?.startsWith('mkv-sub-')) {
@@ -594,7 +665,8 @@ export default function App() {
     if (vid?.textTracks) {
       for (let i = 0; i < vid.textTracks.length; i += 1) {
         const t = vid.textTracks[i];
-        if (!t || (t.kind !== 'subtitles' && t.kind !== 'captions')) continue;
+        if (!t || isSyntheticPipTrack(t)) continue;
+        if (t.kind !== 'subtitles' && t.kind !== 'captions') continue;
         const id = `native-${i}`;
         opts.push({
           id,
@@ -641,7 +713,9 @@ export default function App() {
       let count = 0;
       for (let i = 0; i < vid.textTracks.length; i += 1) {
         const t = vid.textTracks[i];
-        if (t && (t.kind === 'subtitles' || t.kind === 'captions')) count += 1;
+        if (t && !isSyntheticPipTrack(t) && (t.kind === 'subtitles' || t.kind === 'captions')) {
+          count += 1;
+        }
       }
       setNativeSubCount(count);
     }
@@ -722,14 +796,24 @@ export default function App() {
           backend === 'eac3-wasm' || backend === 'pcm' || trackNum !== defTrack?.trackNumber;
 
         if (needsEngine) {
-          if (vid) vid.muted = true;
+          mkvEngineWantedRef.current = true;
+          silenceNativeVideo(vid, mutedRef.current);
           engine.setGain(mutedRef.current ? 0 : volumeRef.current);
           engine.setAudioDelay(audioDelayRef.current);
           void engine.selectAudioTrack(trackNum).then((ok) => {
-            if (ok) showOsd(`Audio: ${track.displayLabel} (${track.badge})`);
+            if (ok) {
+              silenceNativeVideo(vid, mutedRef.current);
+              engine.setGain(mutedRef.current ? 0 : volumeRef.current);
+              showOsd(`Audio: ${track.displayLabel} (${track.badge})`);
+            } else {
+              mkvEngineWantedRef.current = false;
+              releaseNativeVideoSilence();
+            }
           });
         } else {
+          mkvEngineWantedRef.current = false;
           void engine.selectAudioTrack(null);
+          releaseNativeVideoSilence();
           if (vid) applyVolume(mutedRef.current ? 0 : volumeRef.current, false);
           showOsd(`Audio: ${track.displayLabel}`);
         }
@@ -739,9 +823,10 @@ export default function App() {
     }
 
     if (trackId.startsWith('ext-audio-')) {
+      mkvEngineWantedRef.current = false;
       void mkvEngineRef.current?.selectAudioTrack(null);
       const ext = extAudioTracksRef.current.find((t) => t.id === trackId);
-      if (vid) vid.muted = true;
+      silenceNativeVideo(vid, mutedRef.current);
       if (aud && ext) {
         if (aud.src !== ext.url) aud.src = ext.url;
         syncExternalAudio(true);
@@ -754,7 +839,9 @@ export default function App() {
         showOsd(`Audio: ${ext.label}`);
       }
     } else {
+      mkvEngineWantedRef.current = false;
       void mkvEngineRef.current?.selectAudioTrack(null);
+      releaseNativeVideoSilence();
       if (aud) aud.pause();
       const idx = Number(trackId.replace('native-', '')) || 0;
       if (vid?.audioTracks && vid.audioTracks.length > 0) {
@@ -901,8 +988,48 @@ export default function App() {
   };
 
   const closeFramelessPiP = async () => {
+    openedByAutoPiPRef.current = false;
     await videoPiPRef.current?.close();
     setFloating(false);
+  };
+
+  const openFramelessPiP = async (fromAuto = false): Promise<boolean> => {
+    const vid = videoRef.current;
+    const item = activeItemRef.current;
+    if (!vid || !item || openingPiPRef.current) return false;
+    if (document.pictureInPictureElement === vid) {
+      setFloating(true);
+      return true;
+    }
+    openingPiPRef.current = true;
+    try {
+      const ok = await videoPiPRef.current?.open(
+        vid,
+        {
+          adapterId: 'universal',
+          presentation: 'video-pip-only',
+          title: item.name,
+          video: vid,
+          seek: (d) => seekBy(d),
+        },
+        settingsRef.current.seekSeconds,
+        () => {
+          openedByAutoPiPRef.current = false;
+          setFloating(false);
+        },
+      );
+      if (ok) {
+        openedByAutoPiPRef.current = fromAuto;
+        setFloating(true);
+        if (!fromAuto) showOsd('Picture-in-Picture');
+        return true;
+      }
+    } catch {
+      // Auto-PiP requests without browser permission fail silently
+    } finally {
+      openingPiPRef.current = false;
+    }
+    return false;
   };
 
   const toggleFramelessPiP = async () => {
@@ -912,18 +1039,149 @@ export default function App() {
       await closeFramelessPiP();
       return;
     }
-    const ok = await videoPiPRef.current?.open(vid, {
-      adapterId: 'universal',
-      presentation: 'video-pip-only',
-      title: activeItem?.name ?? 'FloatPane Player',
-      video: vid,
-      seek: (d) => seekBy(d),
-    });
-    if (ok) {
-      setFloating(true);
-      showOsd('Picture-in-Picture');
-    }
+    await openFramelessPiP(false);
   };
+
+  // Sync MediaSession metadata, playbackState, and Auto-PiP on tab switch
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    if (!activeItem) {
+      ms.playbackState = 'none';
+      autoPiPRef.current?.disable();
+      return;
+    }
+    try {
+      if (typeof MediaMetadata !== 'undefined') {
+        ms.metadata = new MediaMetadata({
+          title: activeItem.name,
+          artist: 'FloatPane Player',
+        });
+      }
+      ms.playbackState = paused ? 'paused' : 'playing';
+      ms.setActionHandler('play', () => {
+        void videoRef.current?.play().catch(() => undefined);
+      });
+      ms.setActionHandler('pause', () => {
+        videoRef.current?.pause();
+      });
+      ms.setActionHandler('seekbackward', (details) => {
+        seekBy(-(details.seekOffset ?? settingsRef.current.seekSeconds));
+      });
+      ms.setActionHandler('seekforward', (details) => {
+        seekBy(details.seekOffset ?? settingsRef.current.seekSeconds);
+      });
+    } catch {
+      // Ignore unsupported MediaSession APIs
+    }
+  }, [activeItem?.id, paused]);
+
+  useEffect(() => {
+    if (!settings.autoPiP || !activeItem) {
+      autoPiPRef.current?.disable();
+      return;
+    }
+    autoPiPRef.current?.enable(async () => {
+      const vid = videoRef.current;
+      if (!vid || vid.paused || document.pictureInPictureElement === vid) return;
+      await openFramelessPiP(true);
+    });
+    return () => {
+      autoPiPRef.current?.disable();
+    };
+  }, [settings.autoPiP, Boolean(activeItem)]);
+
+  // Sync native <video> volumechange & PiP lifecycle events via explicit lowercase DOM listeners
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+
+    const handleVolumeChange = () => {
+      if (isUsingMkvAudio()) {
+        if (!passthroughSilencedRef.current) return;
+        const nextMuted = vid.muted || vid.volume === 0;
+        if (nextMuted === mutedRef.current) return;
+        const restoreVol = volumeRef.current > 0 ? volumeRef.current : 1;
+        mutedRef.current = nextMuted;
+        setMuted(nextMuted);
+        if (!nextMuted) {
+          if (volumeRef.current === 0) {
+            volumeRef.current = restoreVol;
+            setVolume(restoreVol);
+          }
+          if (vid.volume === 0) vid.volume = 1;
+        }
+        mkvEngineRef.current?.setGain(nextMuted ? 0 : restoreVol);
+        return;
+      }
+      if (isUsingExternalAudio()) {
+        if (!passthroughSilencedRef.current) return;
+        const nextMuted = vid.muted || vid.volume === 0;
+        if (nextMuted === mutedRef.current) return;
+        const restoreVol = volumeRef.current > 0 ? volumeRef.current : 1;
+        mutedRef.current = nextMuted;
+        setMuted(nextMuted);
+        if (!nextMuted) {
+          if (volumeRef.current === 0) {
+            volumeRef.current = restoreVol;
+            setVolume(restoreVol);
+          }
+          if (vid.volume === 0) vid.volume = 1;
+        }
+        if (extBoostRef.current) {
+          extBoostRef.current.setLevel(nextMuted ? 0 : restoreVol);
+        } else if (extAudioRef.current) {
+          extAudioRef.current.muted = nextMuted;
+          extAudioRef.current.volume = Math.min(1, restoreVol);
+        }
+        return;
+      }
+      const nextMuted = vid.muted || vid.volume === 0;
+      if (nextMuted !== mutedRef.current) {
+        mutedRef.current = nextMuted;
+        setMuted(nextMuted);
+        if (!nextMuted && volumeRef.current === 0) {
+          const restoreVol = vid.volume > 0 ? vid.volume : 1;
+          volumeRef.current = restoreVol;
+          setVolume(restoreVol);
+        }
+      }
+    };
+
+    const handleEnterPiP = () => setFloating(true);
+    const handleLeavePiP = () => {
+      openedByAutoPiPRef.current = false;
+      setFloating(false);
+    };
+
+    vid.addEventListener('volumechange', handleVolumeChange);
+    vid.addEventListener('enterpictureinpicture', handleEnterPiP);
+    vid.addEventListener('leavepictureinpicture', handleLeavePiP);
+    return () => {
+      vid.removeEventListener('volumechange', handleVolumeChange);
+      vid.removeEventListener('enterpictureinpicture', handleEnterPiP);
+      vid.removeEventListener('leavepictureinpicture', handleLeavePiP);
+    };
+  }, [Boolean(activeItem)]);
+
+  // Auto-enter PiP on tab switch (when browser permits) and auto-return when coming back
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      const vid = videoRef.current;
+      if (document.visibilityState === 'hidden') {
+        if (!settingsRef.current.autoPiP || !activeItemRef.current) return;
+        if (!vid || vid.paused || document.pictureInPictureElement) return;
+        void openFramelessPiP(true);
+      } else if (document.visibilityState === 'visible') {
+        if (openedByAutoPiPRef.current && document.pictureInPictureElement) {
+          openedByAutoPiPRef.current = false;
+          void closeFramelessPiP();
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
 
   const toggleFullscreen = () => {
     const el = stageRef.current;
@@ -1222,7 +1480,7 @@ export default function App() {
                 const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
                 setDuration(dur);
                 vid.playbackRate = speed;
-                applyVolume(volume, false);
+                applyVolume(mutedRef.current ? 0 : volumeRef.current, false);
                 syncNativeTracks();
                 const saved = readResumeTime(activeItem);
                 if (saved > 12 && dur > 30 && saved < dur - 20) {
@@ -1243,6 +1501,7 @@ export default function App() {
               }}
               onPlay={() => {
                 setPaused(false);
+                boostRef.current?.resume();
                 syncExternalAudio(true);
                 mkvEngineRef.current?.onVideoPlay();
                 wakeHud();
@@ -1278,7 +1537,6 @@ export default function App() {
                   'Your browser could not decode this file or audio codec (e.g., AC-3/DTS in MKV). Standard H.264/VP9/AV1 with AAC/Opus/MP3 play natively.',
                 );
               }}
-              onLeavePictureInPicture={() => setFloating(false)}
             />
 
             {activeItem.isAudioOnly && (
@@ -1549,7 +1807,7 @@ export default function App() {
                   <div class="fp-menu-anchor">
                     <button
                       type="button"
-                      class={`fp-icon-btn ${openMenu === 'audio' ? 'open' : ''} ${isUsingExternalAudio() || (mkvMeta && mkvMeta.audioTracks.length > 1) ? 'has-dot' : ''}`}
+                      class={`fp-icon-btn ${openMenu === 'audio' ? 'open' : ''}`}
                       aria-label="Audio tracks"
                       title="Audio tracks (B)"
                       onClick={() => setOpenMenu((m) => (m === 'audio' ? 'none' : 'audio'))}
@@ -1572,10 +1830,16 @@ export default function App() {
                             onClick={() => selectAudioTrackById(track.id)}
                           >
                             <span class="left">
-                              <span class="fp-menu-dot" />
                               <span class="label">{track.label}</span>
                             </span>
-                            {track.lang && <span class="fp-menu-badge">{track.lang}</span>}
+                            <span class="right">
+                              {track.lang && <span class="fp-menu-badge">{track.lang}</span>}
+                              {track.active && (
+                                <svg class="fp-menu-check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                  <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                              )}
+                            </span>
                           </button>
                         ))}
                         {(isUsingExternalAudio() || isUsingMkvAudio()) && (
@@ -1628,7 +1892,7 @@ export default function App() {
                   <div class="fp-menu-anchor">
                     <button
                       type="button"
-                      class={`fp-icon-btn ${openMenu === 'subs' ? 'open' : ''} ${hasAnySubActive ? 'has-dot' : ''}`}
+                      class={`fp-icon-btn ${openMenu === 'subs' ? 'open' : ''}`}
                       aria-label="Subtitle tracks"
                       title="Subtitles (V)"
                       onClick={() => setOpenMenu((m) => (m === 'subs' ? 'none' : 'subs'))}
@@ -1652,9 +1916,15 @@ export default function App() {
                           }}
                         >
                           <span class="left">
-                            <span class="fp-menu-dot" />
                             <span class="label">Off</span>
                           </span>
+                          {!hasAnySubActive && (
+                            <span class="right">
+                              <svg class="fp-menu-check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            </span>
+                          )}
                         </button>
                         {subtitleOptions.map((track) => (
                           <button
@@ -1667,10 +1937,16 @@ export default function App() {
                             }}
                           >
                             <span class="left">
-                              <span class="fp-menu-dot" />
                               <span class="label">{track.label}</span>
                             </span>
-                            {track.lang && <span class="fp-menu-badge">{track.lang}</span>}
+                            <span class="right">
+                              {track.lang && <span class="fp-menu-badge">{track.lang}</span>}
+                              {track.active && (
+                                <svg class="fp-menu-check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                  <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                              )}
+                            </span>
                           </button>
                         ))}
                         <div class="fp-menu-divider" />
@@ -1709,7 +1985,7 @@ export default function App() {
                   <div class="fp-menu-anchor">
                     <button
                       type="button"
-                      class={`fp-icon-btn ${openMenu === 'more' ? 'open' : ''} ${speed !== 1 || fitMode !== 'contain' || loop ? 'has-dot' : ''}`}
+                      class={`fp-icon-btn ${openMenu === 'more' ? 'open' : ''}`}
                       aria-label="Playback options"
                       title="Speed, aspect, loop & frame capture"
                       onClick={() => setOpenMenu((m) => (m === 'more' ? 'none' : 'more'))}
@@ -1819,7 +2095,7 @@ export default function App() {
                   {/* Frameless Picture-in-Picture (Only PiP Mode) */}
                   <button
                     type="button"
-                    class={`fp-icon-btn ${floating ? 'open has-dot' : ''}`}
+                    class={`fp-icon-btn ${floating ? 'open' : ''}`}
                     aria-label={floating ? 'Exit Picture-in-Picture' : 'Picture-in-Picture'}
                     title="Frameless Picture-in-Picture (P)"
                     onClick={() => void toggleFramelessPiP()}
