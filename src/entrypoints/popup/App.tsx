@@ -263,11 +263,24 @@ export default function App() {
 
   const handleSiteOverride = async (patch: Partial<SiteOverride>) => {
     if (!state.tabId || !state.status) return;
+    const hostname = state.status.hostname;
+    // Optimistically flip switch immediately for zero-latency spring feedback
+    setState((prev) =>
+      prev.status
+        ? {
+            ...prev,
+            status: {
+              ...prev.status,
+              siteConfig: { ...prev.status.siteConfig, ...patch },
+            },
+          }
+        : prev,
+    );
     await sendTabMessage(
       state.tabId,
       {
         type: 'UPDATE_SITE_OVERRIDE',
-        hostname: state.status.hostname,
+        hostname,
         override: patch,
       },
       0,
@@ -349,7 +362,15 @@ export default function App() {
           </button>
         </div>
       )}
-      {error && <div class="fp-notice error">{error}</div>}
+      {error && (
+        <div class="fp-notice-stack">
+          <div class="fp-notice error">{error}</div>
+          <button type="button" class="fp-local-cta" onClick={openLocalPlayer}>
+            <LocalPlayerIcon />
+            <span>Open Local Media Player</span>
+          </button>
+        </div>
+      )}
 
       {status && (
         <>
