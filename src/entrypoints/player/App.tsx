@@ -831,10 +831,10 @@ export default function App() {
         seekBy(settingsRef.current.seekSeconds);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        applyVolume((boostRef.current?.getLevel() ?? volume) + 0.05, true);
+        applyVolume((mutedRef.current ? 0 : volumeRef.current) + 0.05, true);
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        applyVolume((boostRef.current?.getLevel() ?? volume) - 0.05, true);
+        applyVolume((mutedRef.current ? 0 : volumeRef.current) - 0.05, true);
       } else if (k === 'm') {
         e.preventDefault();
         toggleMute();
@@ -983,7 +983,7 @@ export default function App() {
           if (!activeItem) return;
           e.preventDefault();
           const delta = e.deltaY < 0 ? 0.05 : -0.05;
-          applyVolume((boostRef.current?.getLevel() ?? volume) + delta, true);
+          applyVolume((mutedRef.current ? 0 : volumeRef.current) + delta, true);
           wakeHud();
         }}
       >
@@ -1314,6 +1314,7 @@ export default function App() {
                       value={muted ? 0 : volume}
                       style={{ '--vol-pct': `${Math.min(100, (volPct / 200) * 100)}%` } as Record<string, string>}
                       onInput={(e) => applyVolume(Number((e.currentTarget as HTMLInputElement).value), false)}
+                      onChange={(e) => applyVolume(Number((e.currentTarget as HTMLInputElement).value), false)}
                     />
                     <span class={`fp-vol-readout ${volPct > 100 ? 'boosted' : ''}`}>{volPct}%</span>
                   </div>
