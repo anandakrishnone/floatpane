@@ -386,39 +386,45 @@ export default function App() {
           <section class="fp-dock" aria-label="Quick site options">
             <button
               type="button"
-              class={`fp-chip ${status.siteConfig.autoPiP ? 'lit' : ''}`}
+              class={`fp-chip fp-toggle ${status.siteConfig.autoPiP ? 'lit' : ''}`}
               aria-pressed={status.siteConfig.autoPiP}
               onClick={() => void handleSiteOverride({ autoPiP: !status.siteConfig.autoPiP })}
             >
-              <span class={`fp-dot ${status.siteConfig.autoPiP ? 'on' : ''}`} />
               <span>Auto-PiP</span>
+              <span class={`fp-mini-switch ${status.siteConfig.autoPiP ? 'on' : ''}`} aria-hidden="true">
+                <span class="fp-mini-thumb" />
+              </span>
             </button>
 
             {isShorts ? (
               <button
                 type="button"
-                class={`fp-chip ${status.siteConfig.autoScroll ? 'lit' : ''}`}
+                class={`fp-chip fp-toggle ${status.siteConfig.autoScroll ? 'lit' : ''}`}
                 aria-pressed={status.siteConfig.autoScroll}
                 title="Automatically scroll to the next Short or Reel when playback finishes"
                 onClick={() =>
                   void handleSiteOverride({ autoScroll: !status.siteConfig.autoScroll })
                 }
               >
-                <span class={`fp-dot ${status.siteConfig.autoScroll ? 'on' : ''}`} />
                 <span>Auto-Scroll</span>
+                <span class={`fp-mini-switch ${status.siteConfig.autoScroll ? 'on' : ''}`} aria-hidden="true">
+                  <span class="fp-mini-thumb" />
+                </span>
               </button>
             ) : isOtt ? (
               <button
                 type="button"
-                class={`fp-chip ${status.siteConfig.drmSafeMode ? 'lit' : ''}`}
+                class={`fp-chip fp-toggle ${status.siteConfig.drmSafeMode ? 'lit' : ''}`}
                 aria-pressed={status.siteConfig.drmSafeMode}
                 title="Switch to native browser Video PiP if DRM blanks frames"
                 onClick={() =>
                   void handleSiteOverride({ drmSafeMode: !status.siteConfig.drmSafeMode })
                 }
               >
-                <span class={`fp-dot ${status.siteConfig.drmSafeMode ? 'on' : ''}`} />
                 <span>DRM Safe</span>
+                <span class={`fp-mini-switch ${status.siteConfig.drmSafeMode ? 'on' : ''}`} aria-hidden="true">
+                  <span class="fp-mini-thumb" />
+                </span>
               </button>
             ) : firstPreset ? (
               <button
