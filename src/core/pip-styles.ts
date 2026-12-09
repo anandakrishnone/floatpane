@@ -304,7 +304,24 @@ html, body {
   align-items: center;
   gap: 2px;
   flex-wrap: nowrap;
+  flex-shrink: 0;
   min-width: 0;
+}
+
+@media (max-width: 380px) {
+  .fp-btn-seek {
+    display: none;
+  }
+
+  .fp-vol-wrap:hover .fp-vol-slider,
+  .fp-vol-wrap:focus-within .fp-vol-slider {
+    width: 44px;
+  }
+
+  .fp-vol-wrap:hover .fp-vol-pct,
+  .fp-vol-wrap:focus-within .fp-vol-pct {
+    display: none;
+  }
 }
 
 .fp-btn {
@@ -449,11 +466,16 @@ html, body {
   color: #fbbf24;
 }
 
-/* Floating Subtitle Track Picker Menu */
+/* Floating Subtitle & Audio Track Picker Menu */
 .fp-cc-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+}
+
+.fp-cc-wrap[hidden] {
+  display: none;
 }
 
 .fp-track-menu {
