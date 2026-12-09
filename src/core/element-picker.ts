@@ -78,11 +78,11 @@ const PICKER_STYLES = `
   max-width: 100%;
   padding: 3.5px 9px;
   border-radius: 999px;
-  background: rgba(16, 18, 24, 0.94);
+  background: rgba(15, 15, 18, 0.94);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  color: #f4f6fa;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #f4f4f5;
+  border: 1px solid rgba(255, 255, 255, 0.13);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
   font-size: 10.5px;
   font-weight: 600;
@@ -122,11 +122,11 @@ const PICKER_STYLES = `
   gap: 5px;
   padding: 3px 7px;
   border-radius: 999px;
-  background: rgba(16, 18, 24, 0.92);
+  background: rgba(15, 15, 18, 0.92);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  color: rgba(244, 246, 250, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(244, 244, 245, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.13);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
   font-size: 10px;
   font-weight: 600;
@@ -177,17 +177,27 @@ const PICKER_STYLES = `
   gap: 8px;
   padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(16, 18, 24, 0.92);
+  background: rgba(15, 15, 18, 0.92);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #f4f6fa;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  color: #f4f4f5;
   font-size: 11px;
   font-weight: 500;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
   pointer-events: auto;
   white-space: nowrap;
   animation: fp-pill-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fp-highlight,
+  .fp-inline-bar,
+  .fp-start-whisper,
+  .fp-cancel-btn {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 `;
 
