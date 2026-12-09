@@ -42,8 +42,10 @@
     <!-- Popup Header -->
     <rect x="14" y="14" width="28" height="28" rx="8" fill="#F3F4F8" stroke="#E3E7EE" stroke-opacity="1" stroke-width="1"/>
     <!-- Official YouTube red mark -->
-    <rect x="20" y="22.5" width="16" height="11" rx="3" fill="#FF0000"/>
-    <polygon points="26.5,25.5 31.2,28 26.5,30.5" fill="#FFFFFF"/>
+    <g transform="translate(20, 22.4) scale(0.56)">
+      <path d="M27.9727 3.12324C27.6435 1.89323 26.6768 0.926623 25.4468 0.597366C23.2197 2.24288e-07 14.285 0 14.285 0C14.285 0 5.35042 2.24288e-07 3.12323 0.597366C1.89323 0.926623 0.926623 1.89323 0.597366 3.12324C2.24288e-07 5.35042 0 10 0 10C0 10 2.24288e-07 14.6496 0.597366 16.8768C0.926623 18.1068 1.89323 19.0734 3.12323 19.4026C5.35042 20 14.285 20 14.285 20C14.285 20 23.2197 20 25.4468 19.4026C26.6768 19.0734 27.6435 18.1068 27.9727 16.8768C28.5701 14.6496 28.5701 10 28.5701 10C28.5701 10 28.5677 5.35042 27.9727 3.12324Z" fill="#FF0000"/>
+      <path d="M11.4253 14.2854L18.8477 10.0004L11.4253 5.71533V14.2854Z" fill="#FFFFFF"/>
+    </g>
     <circle cx="41" cy="41" r="3.4" fill="#22C55E" stroke="#FFFFFF" stroke-width="1.5"/>
 
     <text x="50" y="26" fill="#101114" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="12.5" font-weight="600" letter-spacing="-0.015em">Designing Hardware-Grade UI</text>
@@ -169,10 +171,11 @@
     <rect x="13" y="13" width="49" height="49" rx="8.5" fill="url(#heroL-art)"/>
     <path d="M37.5 23 L39.5 35 L50 37.5 L39.5 40 L37.5 52 L35.5 40 L25 37.5 L35.5 35 Z" fill="#FDE047" opacity="0.9"/>
 
-    <!-- Track title + Spotify green icon + Artist -->
+    <!-- Track title + Official Spotify icon + Artist -->
     <text x="74" y="34" fill="#0F1115" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="13.2" font-weight="600" letter-spacing="-0.015em">Starboy</text>
-    <circle cx="80" cy="48" r="6" fill="#1DB954"/>
-    <path d="M77.2 46.7c2-.5 4.2-.4 5.8.5M77.7 48.5c1.6-.4 3.4-.3 4.8.4M78.2 50.2c1.2-.3 2.6-.2 3.7.3" fill="none" stroke="#0B0F0D" stroke-width="1.15" stroke-linecap="round"/>
+    <g transform="translate(74, 42) scale(0.046875)">
+      <path d="M128 0C57.308 0 0 57.309 0 128c0 70.696 57.309 128 128 128 70.697 0 128-57.304 128-128C256 57.314 198.697.007 127.998.007l.001-.006Zm58.699 184.614c-2.293 3.76-7.215 4.952-10.975 2.644-30.053-18.357-67.885-22.515-112.44-12.335a7.981 7.981 0 0 1-9.552-6.007 7.968 7.968 0 0 1 6-9.553c48.76-11.14 90.583-6.344 124.323 14.276 3.76 2.308 4.952 7.215 2.644 10.975Zm15.667-34.853c-2.89 4.695-9.034 6.178-13.726 3.289-34.406-21.148-86.853-27.273-127.548-14.92-5.278 1.594-10.852-1.38-12.454-6.649-1.59-5.278 1.386-10.842 6.655-12.446 46.485-14.106 104.275-7.273 143.787 17.007 4.692 2.89 6.175 9.034 3.286 13.72v-.001Zm1.345-36.293C162.457 88.964 94.394 86.71 55.007 98.666c-6.325 1.918-13.014-1.653-14.93-7.978-1.917-6.328 1.65-13.012 7.98-14.935C93.27 62.027 168.434 64.68 215.929 92.876c5.702 3.376 7.566 10.724 4.188 16.405-3.362 5.69-10.73 7.565-16.4 4.187h-.006Z" fill="#1ED760"/>
+    </g>
     <text x="91" y="51.5" fill="#5F6777" font-family="'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11">The Weeknd, Daft Punk</text>
 
     <!-- Transport buttons -->
