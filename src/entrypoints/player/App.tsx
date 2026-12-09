@@ -1,0 +1,1258 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { DocumentPiPEngine } from '../../core/document-pip';
+import { VideoPiPEngine } from '../../core/video-pip';
+import { AudioBoostController } from '../../shared/audio-boost';
+import { getSettings } from '../../shared/storage';
+import {
+  findActiveCueText,
+  isMediaFilename,
+  isSubtitleFilename,
+  parseSubtitleFile,
+  type ParsedSubtitleTrack,
+} from '../../shared/subtitles';
+import { clampRate, formatTime } from '../../shared/time';
+import type { AdapterSession, PiPAction, SubtitleTrackOption } from '../../types/adapter';
+import { DEFAULT_SETTINGS, type FloatPaneSettings } from '../../types/settings';
+
+interface LocalMediaItem {
+  id: string;
+  name: string;
+  url: string;
+  size: number;
+  isAudioOnly: boolean;
+}
+
+interface AudioTrackItem {
+  index: number;
+  label: string;
+  enabled: boolean;
+}
+
+type FitMode = 'contain' | 'fill' | '16-9' | '21-9';
+
+const FIT_MODES: readonly FitMode[] = ['contain', 'fill', '16-9', '21-9'];
+const FIT_LABELS: Record<FitMode, string> = {
+  contain: 'Fit',
+  fill: 'Fill',
+  '16-9': '16:9',
+  '21-9': '21:9',
+};
+
+interface ExtendedMediaElement extends HTMLVideoElement {
+  audioTracks?: ArrayLike<{
+    id?: string;
+    label?: string;
+    language?: string;
+    enabled: boolean;
+  }>;
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function isAudioFile(file: File): boolean {
+  if (file.type.startsWith('audio/')) return true;
+  return /\.(mp3|wav|flac|m4a|aac|ogg|opus)$/i.test(file.name);
+}
+
+export default function App() {
+  const [settings, setSettings] = useState<FloatPaneSettings>(DEFAULT_SETTINGS);
+  const [playlist, setPlaylist] = useState<LocalMediaItem[]>([]);
+  const [activeIndex, setActiveIndex] = useState<number>(0);
+  const [subTracks, setSubTracks] = useState<ParsedSubtitleTrack[]>([]);
+  const [activeSubId, setActiveSubId] = useState<string | null>(null);
+  const [subDelay, setSubDelay] = useState<number>(0);
+  const [nativeSubCount, setNativeSubCount] = useState<number>(0);
+  const [audioTracks, setAudioTracks] = useState<AudioTrackItem[]>([]);
+
+  const [paused, setPaused] = useState<boolean>(true);
+  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [duration, setDuration] = useState<number>(0);
+  const [volume, setVolume] = useState<number>(1);
+  const [muted, setMuted] = useState<boolean>(false);
+  const [speed, setSpeed] = useState<number>(1);
+  const [loop, setLoop] = useState<boolean>(false);
+  const [fitMode, setFitMode] = useState<FitMode>('contain');
+  const [floatingMode, setFloatingMode] = useState<'none' | 'document' | 'video'>('none');
+
+  const [hudVisible, setHudVisible] = useState<boolean>(true);
+  const [playlistOpen, setPlaylistOpen] = useState<boolean>(false);
+  const [openMenu, setOpenMenu] = useState<'none' | 'subs' | 'audio'>('none');
+  const [draggingFiles, setDraggingFiles] = useState<boolean>(false);
+  const [hoverSeek, setHoverSeek] = useState<{ x: number; time: number } | null>(null);
+  const [osdText, setOsdText] = useState<string>('');
+  const [osdVisible, setOsdVisible] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const mediaInputRef = useRef<HTMLInputElement>(null);
+  const subInputRef = useRef<HTMLInputElement>(null);
+  const boostRef = useRef<AudioBoostController | null>(null);
+  const docPiPRef = useRef<DocumentPiPEngine | null>(null);
+  const videoPiPRef = useRef<VideoPiPEngine | null>(null);
+  const hideHudTimer = useRef<number | null>(null);
+  const osdTimer = useRef<number | null>(null);
+  const captionListenersRef = useRef<Set<(text: string) => void>>(new Set());
+
+  // Keep refs synced for live PiP callbacks
+  const subTracksRef = useRef<ParsedSubtitleTrack[]>(subTracks);
+  const activeSubIdRef = useRef<string | null>(activeSubId);
+  const subDelayRef = useRef<number>(subDelay);
+  const playlistRef = useRef<LocalMediaItem[]>(playlist);
+  const activeIndexRef = useRef<number>(activeIndex);
+  const settingsRef = useRef<FloatPaneSettings>(settings);
+
+  subTracksRef.current = subTracks;
+  activeSubIdRef.current = activeSubId;
+  subDelayRef.current = subDelay;
+  playlistRef.current = playlist;
+  activeIndexRef.current = activeIndex;
+  settingsRef.current = settings;
+
+  const activeItem = playlist[activeIndex] ?? null;
+
+  const showOsd = (msg: string) => {
+    setOsdText(msg);
+    setOsdVisible(true);
+    if (osdTimer.current) window.clearTimeout(osdTimer.current);
+    osdTimer.current = window.setTimeout(() => setOsdVisible(false), 1400);
+  };
+
+  const wakeHud = () => {
+    setHudVisible(true);
+    if (hideHudTimer.current) window.clearTimeout(hideHudTimer.current);
+    hideHudTimer.current = window.setTimeout(() => {
+      const vid = videoRef.current;
+      if (vid && !vid.paused && openMenu === 'none') {
+        setHudVisible(false);
+      }
+    }, 2400);
+  };
+
+  // Load saved FloatPane settings & initialize PiP engines
+  useEffect(() => {
+    void getSettings().then(setSettings).catch(() => undefined);
+    docPiPRef.current = new DocumentPiPEngine(window, document);
+    videoPiPRef.current = new VideoPiPEngine(document);
+
+    return () => {
+      docPiPRef.current?.close();
+      void videoPiPRef.current?.close();
+      boostRef.current?.destroy();
+      for (const item of playlistRef.current) {
+        URL.revokeObjectURL(item.url);
+      }
+    };
+  }, []);
+
+  // Attach AudioBoostController once <video> mounts
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    const boost = new AudioBoostController(vid);
+    boostRef.current = boost;
+    return () => {
+      boost.destroy();
+      boostRef.current = null;
+    };
+  }, [Boolean(activeItem)]);
+
+  // Compute live caption text from active parsed track (or native HTML5 textTracks)
+  const activeCueText = useMemo(() => {
+    if (!activeSubId) return '';
+    const parsed = subTracks.find((t) => t.id === activeSubId);
+    if (parsed) {
+      return findActiveCueText(parsed.cues, currentTime, subDelay);
+    }
+    return '';
+  }, [activeSubId, subTracks, currentTime, subDelay]);
+
+  // Notify floating Document PiP caption observers whenever subtitle cue changes
+  useEffect(() => {
+    for (const cb of captionListenersRef.current) {
+      cb(activeCueText);
+    }
+  }, [activeCueText]);
+
+  const applyVolume = (nextLevel: number, announce = false) => {
+    const clamped = Math.max(0, Math.min(2, Math.round(nextLevel * 100) / 100));
+    const boost = boostRef.current;
+    if (boost) {
+      boost.setLevel(clamped);
+    } else if (videoRef.current) {
+      videoRef.current.muted = clamped === 0;
+      videoRef.current.volume = Math.min(1, clamped);
+    }
+    setVolume(clamped);
+    setMuted(clamped === 0);
+    if (announce) {
+      const pct = Math.round(clamped * 100);
+      showOsd(pct > 100 ? `Volume ${pct}% (Boost)` : `Volume ${pct}%`);
+    }
+  };
+
+  const toggleMute = () => {
+    const boost = boostRef.current;
+    if (boost) {
+      const nextMuted = boost.toggleMute();
+      setMuted(nextMuted);
+      setVolume(boost.getLevel());
+      showOsd(nextMuted ? 'Muted' : `Volume ${Math.round(boost.getLevel() * 100)}%`);
+      return;
+    }
+    const vid = videoRef.current;
+    if (!vid) return;
+    vid.muted = !vid.muted;
+    setMuted(vid.muted);
+    showOsd(vid.muted ? 'Muted' : `Volume ${Math.round(vid.volume * 100)}%`);
+  };
+
+  const togglePlay = () => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (vid.paused) {
+      void vid.play().catch(() => undefined);
+    } else {
+      vid.pause();
+    }
+    wakeHud();
+  };
+
+  const seekBy = (delta: number) => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    const max = Number.isFinite(vid.duration) ? vid.duration : vid.currentTime + Math.abs(delta);
+    vid.currentTime = Math.max(0, Math.min(max, vid.currentTime + delta));
+    showOsd(`${delta > 0 ? '+' : ''}${delta}s · ${formatTime(vid.currentTime)}`);
+    wakeHud();
+  };
+
+  const applySpeed = (nextRate: number) => {
+    const clamped = clampRate(Math.round(nextRate * 100) / 100);
+    if (videoRef.current) videoRef.current.playbackRate = clamped;
+    setSpeed(clamped);
+    showOsd(`Speed ${clamped}×`);
+  };
+
+  const selectSubtitleTrack = (id: string | null) => {
+    setActiveSubId(id);
+    const vid = videoRef.current;
+    if (vid?.textTracks) {
+      for (let i = 0; i < vid.textTracks.length; i += 1) {
+        const track = vid.textTracks[i];
+        if (track) track.mode = id === `native-${i}` ? 'showing' : 'disabled';
+      }
+    }
+    const matchedParsed = subTracksRef.current.find((t) => t.id === id);
+    if (id === null) showOsd('Subtitles Off');
+    else if (matchedParsed) showOsd(`Subtitles: ${matchedParsed.label}`);
+    else showOsd('Subtitles On');
+  };
+
+  const buildSubtitleOptions = (): SubtitleTrackOption[] => {
+    const opts: SubtitleTrackOption[] = subTracksRef.current.map((t) => ({
+      id: t.id,
+      label: `${t.label} (.${t.format})`,
+      active: activeSubIdRef.current === t.id,
+    }));
+
+    const vid = videoRef.current;
+    if (vid?.textTracks) {
+      for (let i = 0; i < vid.textTracks.length; i += 1) {
+        const t = vid.textTracks[i];
+        if (!t || (t.kind !== 'subtitles' && t.kind !== 'captions')) continue;
+        const id = `native-${i}`;
+        opts.push({
+          id,
+          label: t.label || t.language || `Embedded Track ${i + 1}`,
+          lang: t.language || undefined,
+          active: activeSubIdRef.current === id || t.mode === 'showing',
+        });
+      }
+    }
+    return opts;
+  };
+
+  const cycleSubtitles = () => {
+    const opts = buildSubtitleOptions();
+    if (opts.length === 0) {
+      showOsd('No subtitle tracks loaded');
+      return;
+    }
+    const curIdx = opts.findIndex((o) => o.active);
+    const first = opts[0];
+    const nextOpt = opts[curIdx + 1];
+    if (curIdx === -1 && first) {
+      selectSubtitleTrack(first.id);
+    } else if (nextOpt) {
+      selectSubtitleTrack(nextOpt.id);
+    } else {
+      selectSubtitleTrack(null);
+    }
+  };
+
+  const adjustSubDelay = (delta: number) => {
+    setSubDelay((prev) => {
+      const next = Math.round((prev + delta) * 10) / 10;
+      showOsd(`Sub delay ${next >= 0 ? '+' : ''}${next.toFixed(1)}s`);
+      return next;
+    });
+  };
+
+  const syncNativeTracks = () => {
+    const vid = videoRef.current as ExtendedMediaElement | null;
+    if (!vid) return;
+
+    if (vid.textTracks) {
+      let count = 0;
+      for (let i = 0; i < vid.textTracks.length; i += 1) {
+        const t = vid.textTracks[i];
+        if (t && (t.kind === 'subtitles' || t.kind === 'captions')) count += 1;
+      }
+      setNativeSubCount(count);
+    }
+
+    if (vid.audioTracks && vid.audioTracks.length > 0) {
+      const nextAudio: AudioTrackItem[] = [];
+      for (let i = 0; i < vid.audioTracks.length; i += 1) {
+        const t = vid.audioTracks[i];
+        if (!t) continue;
+        nextAudio.push({
+          index: i,
+          label: t.label || t.language || `Audio Track ${i + 1}`,
+          enabled: Boolean(t.enabled),
+        });
+      }
+      setAudioTracks(nextAudio);
+    } else {
+      setAudioTracks([]);
+    }
+  };
+
+  const selectAudioTrack = (index: number) => {
+    const vid = videoRef.current as ExtendedMediaElement | null;
+    if (!vid?.audioTracks) return;
+    for (let i = 0; i < vid.audioTracks.length; i += 1) {
+      const t = vid.audioTracks[i];
+      if (t) t.enabled = i === index;
+    }
+    syncNativeTracks();
+    const chosen = audioTracks[index];
+    if (chosen) showOsd(`Audio: ${chosen.label}`);
+    setOpenMenu('none');
+  };
+
+  const ingestFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+
+    const addedMedia: LocalMediaItem[] = [];
+    const addedSubs: ParsedSubtitleTrack[] = [];
+
+    for (const file of files) {
+      if (isSubtitleFilename(file.name)) {
+        const text = await file.text();
+        const parsed = parseSubtitleFile(file.name, text);
+        if (parsed.cues.length > 0) {
+          addedSubs.push(parsed);
+        }
+      } else if (isMediaFilename(file.name, file.type)) {
+        addedMedia.push({
+          id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          name: file.name,
+          url: URL.createObjectURL(file),
+          size: file.size,
+          isAudioOnly: isAudioFile(file),
+        });
+      }
+    }
+
+    const firstSub = addedSubs[0];
+    if (firstSub) {
+      setSubTracks((prev) => [...prev, ...addedSubs]);
+      setActiveSubId(firstSub.id);
+      showOsd(`Loaded ${addedSubs.length === 1 ? firstSub.label : `${addedSubs.length} subtitle tracks`}`);
+    }
+
+    if (addedMedia.length > 0) {
+      setErrorMsg(null);
+      setPlaylist((prev) => {
+        const next = [...prev, ...addedMedia];
+        if (prev.length === 0) {
+          setActiveIndex(0);
+        }
+        return next;
+      });
+      if (playlistRef.current.length + addedMedia.length > 1) {
+        showOsd(`Queued ${addedMedia.length} file${addedMedia.length === 1 ? '' : 's'}`);
+      }
+    }
+  };
+
+  const playIndex = (idx: number) => {
+    if (idx < 0 || idx >= playlistRef.current.length) return;
+    setErrorMsg(null);
+    setActiveIndex(idx);
+    setCurrentTime(0);
+  };
+
+  const removeMediaItem = (id: string) => {
+    setPlaylist((prev) => {
+      const idx = prev.findIndex((i) => i.id === id);
+      const removed = idx === -1 ? undefined : prev[idx];
+      if (!removed) return prev;
+      URL.revokeObjectURL(removed.url);
+      const next = prev.filter((i) => i.id !== id);
+      if (activeIndex >= next.length) {
+        setActiveIndex(Math.max(0, next.length - 1));
+      }
+      return next;
+    });
+  };
+
+  const captureSnapshot = () => {
+    const vid = videoRef.current;
+    if (!vid || vid.videoWidth === 0 || vid.videoHeight === 0) {
+      showOsd('No video frame available');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = vid.videoWidth;
+    canvas.height = vid.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+    const link = document.createElement('a');
+    const base = (activeItem?.name ?? 'frame').replace(/\.[^.]+$/, '');
+    link.download = `${base}-${Math.floor(vid.currentTime)}s.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    showOsd('Frame saved as PNG');
+  };
+
+  const closeAnyPiP = async () => {
+    docPiPRef.current?.close();
+    await videoPiPRef.current?.close();
+    setFloatingMode('none');
+  };
+
+  const openFramelessPiP = async () => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    await closeAnyPiP();
+    const ok = await videoPiPRef.current?.open(vid, {
+      adapterId: 'universal',
+      presentation: 'video-pip-only',
+      title: activeItem?.name ?? 'FloatPane Player',
+      video: vid,
+      seek: (d) => seekBy(d),
+    });
+    if (ok) {
+      setFloatingMode('video');
+      showOsd('Floating in Frameless PiP');
+    }
+  };
+
+  const openEnhancedDocPiP = async () => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (floatingMode !== 'none') {
+      await closeAnyPiP();
+      return;
+    }
+
+    const buildPiPActions = (): PiPAction[] => {
+      const acts: PiPAction[] = [];
+      if (playlistRef.current.length > 1) {
+        acts.push(
+          {
+            id: 'prev',
+            label: 'Previous',
+            icon: '⏮',
+            disabled: activeIndexRef.current <= 0,
+            run: () => playIndex(activeIndexRef.current - 1),
+          },
+          {
+            id: 'next',
+            label: 'Next',
+            icon: '⏭',
+            disabled: activeIndexRef.current >= playlistRef.current.length - 1,
+            run: () => playIndex(activeIndexRef.current + 1),
+          },
+        );
+      }
+      return acts;
+    };
+
+    const session: AdapterSession = {
+      adapterId: 'universal',
+      presentation: 'reparent-video',
+      title: activeItem?.name ?? 'FloatPane Player',
+      targetElement: vid,
+      video: vid,
+      maxVolume: 2,
+      getVolume: () => boostRef.current?.getLevel() ?? (vid.muted ? 0 : vid.volume),
+      setVolume: (v) => applyVolume(v, false),
+      toggleMute: () => toggleMute(),
+      togglePlay: () => togglePlay(),
+      seek: (d) => seekBy(d),
+      setPlaybackRate: (r) => applySpeed(r),
+      actions: buildPiPActions,
+      subtitleTracks: () => buildSubtitleOptions(),
+      selectSubtitleTrack: (id) => selectSubtitleTrack(id),
+      captionObserver: (onChange) => {
+        captionListenersRef.current.add(onChange);
+        const parsed = subTracksRef.current.find((t) => t.id === activeSubIdRef.current);
+        onChange(parsed ? findActiveCueText(parsed.cues, vid.currentTime, subDelayRef.current) : '');
+        return () => {
+          captionListenersRef.current.delete(onChange);
+        };
+      },
+    };
+
+    const opened = await docPiPRef.current?.open({
+      session,
+      settings: settingsRef.current,
+      sizeKey: 'local-player:video',
+      onClose: () => setFloatingMode('none'),
+      onSwitchToVideoPiP: () => {
+        void openFramelessPiP();
+      },
+    });
+
+    if (opened) {
+      setFloatingMode('document');
+    } else {
+      await openFramelessPiP();
+    }
+  };
+
+  const toggleFullscreen = () => {
+    const el = stageRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    } else {
+      void el.requestFullscreen?.().catch(() => undefined);
+    }
+  };
+
+  // VLC + YouTube Keyboard Shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (!activeItem) return;
+
+      const k = e.key.toLowerCase();
+      if (e.key === ' ' || k === 'k') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekBy(-settingsRef.current.seekSeconds);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekBy(settingsRef.current.seekSeconds);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        applyVolume((boostRef.current?.getLevel() ?? volume) + 0.05, true);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        applyVolume((boostRef.current?.getLevel() ?? volume) - 0.05, true);
+      } else if (k === 'm') {
+        e.preventDefault();
+        toggleMute();
+      } else if (k === 'f') {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (k === 'p') {
+        e.preventDefault();
+        void openEnhancedDocPiP();
+      } else if (k === 'v') {
+        e.preventDefault();
+        cycleSubtitles();
+      } else if (k === 'g') {
+        e.preventDefault();
+        adjustSubDelay(-0.1);
+      } else if (k === 'h') {
+        e.preventDefault();
+        adjustSubDelay(0.1);
+      } else if (e.key === '[') {
+        e.preventDefault();
+        applySpeed(Math.max(0.25, speed - 0.25));
+      } else if (e.key === ']') {
+        e.preventDefault();
+        applySpeed(Math.min(3, speed + 0.25));
+      } else if (k === 'a') {
+        e.preventDefault();
+        setFitMode((prev) => {
+          const next = FIT_MODES[(FIT_MODES.indexOf(prev) + 1) % FIT_MODES.length] ?? 'contain';
+          showOsd(`Aspect: ${FIT_LABELS[next]}`);
+          return next;
+        });
+      } else if (k === 's') {
+        e.preventDefault();
+        captureSnapshot();
+      } else if (e.key === 'Escape') {
+        setOpenMenu('none');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeItem, volume, speed, floatingMode]);
+
+  // Global drag-and-drop listeners
+  useEffect(() => {
+    let depth = 0;
+    const onDragEnter = (e: DragEvent) => {
+      e.preventDefault();
+      depth += 1;
+      setDraggingFiles(true);
+    };
+    const onDragOver = (e: DragEvent) => {
+      e.preventDefault();
+    };
+    const onDragLeave = (e: DragEvent) => {
+      e.preventDefault();
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDraggingFiles(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault();
+      depth = 0;
+      setDraggingFiles(false);
+      if (e.dataTransfer?.files?.length) {
+        void ingestFiles(e.dataTransfer.files);
+      }
+    };
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, []);
+
+  const subtitleOptions = buildSubtitleOptions();
+  const hasAnySubActive = subtitleOptions.some((s) => s.active);
+  const progressPct = duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0;
+  const volPct = Math.round((muted ? 0 : volume) * 100);
+
+  return (
+    <div
+      class={`fp-player-shell ${activeItem && !hudVisible && !paused ? 'cursor-hidden' : ''}`}
+      onClick={() => setOpenMenu('none')}
+    >
+      {/* Hidden native file pickers */}
+      <input
+        ref={mediaInputRef}
+        type="file"
+        multiple
+        hidden
+        accept="video/*,audio/*,.mkv,.mp4,.webm,.mov,.m4v,.mp3,.flac,.wav,.m4a,.srt,.vtt,.ass,.ssa"
+        onChange={(e) => {
+          const files = (e.currentTarget as HTMLInputElement).files;
+          if (files?.length) void ingestFiles(files);
+          (e.currentTarget as HTMLInputElement).value = '';
+        }}
+      />
+      <input
+        ref={subInputRef}
+        type="file"
+        multiple
+        hidden
+        accept=".srt,.vtt,.ass,.ssa"
+        onChange={(e) => {
+          const files = (e.currentTarget as HTMLInputElement).files;
+          if (files?.length) void ingestFiles(files);
+          (e.currentTarget as HTMLInputElement).value = '';
+        }}
+      />
+
+      {draggingFiles && (
+        <div class="fp-drop-overlay">
+          <strong>Drop media or subtitle files</strong>
+          <span>Supports MP4, MKV, WebM, MOV, MP3, FLAC + .srt / .vtt / .ass subtitles</span>
+        </div>
+      )}
+
+      <div
+        ref={stageRef}
+        class={`fp-stage ${hudVisible || paused || openMenu !== 'none' ? 'hud-visible' : ''}`}
+        onMouseMove={wakeHud}
+        onWheel={(e) => {
+          if (!activeItem) return;
+          e.preventDefault();
+          const delta = e.deltaY < 0 ? 0.05 : -0.05;
+          applyVolume((boostRef.current?.getLevel() ?? volume) + delta, true);
+          wakeHud();
+        }}
+      >
+        {!activeItem ? (
+          <section class="fp-empty" aria-label="Open local media">
+            <div class="fp-empty-mark">
+              <img src="/icon/icon-tile.svg" alt="FloatPane" />
+            </div>
+            <h1>FloatPane Local Player</h1>
+            <p>
+              Play local videos and audio directly in your browser with 200% volume boost, external
+              <code> .srt</code> / <code>.vtt</code> / <code>.ass</code> subtitle tracks, subtitle
+              sync, and one-click Picture-in-Picture.
+            </p>
+            <div class="fp-empty-actions">
+              <button
+                type="button"
+                class="fp-primary-btn"
+                onClick={() => mediaInputRef.current?.click()}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                </svg>
+                <span>Open Media Files</span>
+              </button>
+              <button
+                type="button"
+                class="fp-secondary-btn"
+                onClick={() => subInputRef.current?.click()}
+              >
+                <span>Load Subtitles (.srt / .vtt)</span>
+              </button>
+            </div>
+            <div class="fp-kbd-strip">
+              <span><kbd>Space</kbd>Play</span>
+              <span><kbd>↑↓</kbd>Volume 200%</span>
+              <span><kbd>V</kbd>Subtitles</span>
+              <span><kbd>G/H</kbd>Sub Sync</span>
+              <span><kbd>P</kbd>Float PiP</span>
+              <span><kbd>F</kbd>Fullscreen</span>
+            </div>
+          </section>
+        ) : (
+          <>
+            <video
+              ref={videoRef}
+              class={`fp-video fit-${fitMode}`}
+              src={activeItem.url}
+              autoPlay
+              loop={loop}
+              playsInline
+              onClick={(e) => {
+                e.stopPropagation();
+                if (openMenu !== 'none') {
+                  setOpenMenu('none');
+                  return;
+                }
+                togglePlay();
+              }}
+              onDblClick={toggleFullscreen}
+              onLoadedMetadata={(e) => {
+                const vid = e.currentTarget as HTMLVideoElement;
+                setDuration(Number.isFinite(vid.duration) ? vid.duration : 0);
+                vid.playbackRate = speed;
+                applyVolume(volume, false);
+                syncNativeTracks();
+              }}
+              onTimeUpdate={(e) => {
+                setCurrentTime((e.currentTarget as HTMLVideoElement).currentTime);
+              }}
+              onPlay={() => {
+                setPaused(false);
+                wakeHud();
+              }}
+              onPause={() => {
+                setPaused(true);
+                setHudVisible(true);
+              }}
+              onEnded={() => {
+                if (!loop && activeIndex + 1 < playlist.length) {
+                  playIndex(activeIndex + 1);
+                }
+              }}
+              onError={() => {
+                setErrorMsg(
+                  'Your browser could not decode this file or audio codec (e.g., AC-3/DTS in MKV). Standard H.264/VP9/AV1 with AAC/Opus/MP3 play natively.',
+                );
+              }}
+              onLeavePictureInPicture={() => setFloatingMode('none')}
+            />
+
+            {activeItem.isAudioOnly && (
+              <div class="fp-audio-card">
+                <div class="fp-audio-disc">
+                  <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                    <path d="M9 18V5l12-2v13" />
+                    <circle cx="6" cy="18" r="3" />
+                    <circle cx="18" cy="16" r="3" />
+                  </svg>
+                </div>
+                <div class="fp-audio-name">{activeItem.name}</div>
+              </div>
+            )}
+
+            {/* Top HUD */}
+            <header class="fp-top-hud" onClick={(e) => e.stopPropagation()}>
+              <div class="fp-top-left">
+                <img src="/icon/icon-tile.svg" alt="FloatPane" />
+                <span class="fp-file-title" title={activeItem.name}>
+                  {activeItem.name}
+                </span>
+              </div>
+              <div class="fp-top-right">
+                <button
+                  type="button"
+                  class="fp-pill-btn"
+                  onClick={() => mediaInputRef.current?.click()}
+                >
+                  + Add Media
+                </button>
+                <button
+                  type="button"
+                  class={`fp-pill-btn ${playlistOpen ? 'active' : ''}`}
+                  onClick={() => setPlaylistOpen((v) => !v)}
+                >
+                  Queue ({playlist.length})
+                </button>
+                <button
+                  type="button"
+                  class="fp-pill-btn"
+                  title="Save current frame as PNG (S)"
+                  onClick={captureSnapshot}
+                >
+                  Snapshot
+                </button>
+                <button
+                  type="button"
+                  class="fp-pill-btn"
+                  title="Float in 0px-bar Frameless Native Video PiP"
+                  onClick={() => void openFramelessPiP()}
+                >
+                  Frameless
+                </button>
+                <button
+                  type="button"
+                  class={`fp-pill-btn ${floatingMode !== 'none' ? 'active' : ''}`}
+                  title="Float in Document PiP with volume & subtitle controls (P)"
+                  onClick={() => void openEnhancedDocPiP()}
+                >
+                  {floatingMode !== 'none' ? 'Return to Tab' : 'Float PiP'}
+                </button>
+              </div>
+            </header>
+
+            {/* Transient VLC OSD pill */}
+            <div class={`fp-osd ${osdVisible ? 'on' : ''}`} role="status" aria-live="polite">
+              {osdText}
+            </div>
+
+            {errorMsg && (
+              <div class="fp-error-banner" role="alert">
+                <span>{errorMsg}</span>
+                <button type="button" onClick={() => setErrorMsg(null)} aria-label="Dismiss">
+                  ✕
+                </button>
+              </div>
+            )}
+
+            {floatingMode !== 'none' && (
+              <div class="fp-pip-placeholder" onClick={() => void closeAnyPiP()}>
+                <strong>
+                  Floating in {floatingMode === 'document' ? 'Enhanced Document PiP' : 'Frameless Native PiP'}
+                </strong>
+                <span>Click anywhere here to return playback to this tab</span>
+              </div>
+            )}
+
+            {/* Live Parsed Subtitles Overlay */}
+            {activeCueText && floatingMode === 'none' && (
+              <div class="fp-subtitle-stage" aria-live="polite">
+                <span
+                  class="fp-subtitle-pill"
+                  style={{ fontSize: `${Math.max(14, settings.captionFontSize + 4)}px` }}
+                >
+                  {activeCueText}
+                </span>
+              </div>
+            )}
+
+            {/* Bottom VLC Controls Bar */}
+            <div class="fp-bottom-hud" onClick={(e) => e.stopPropagation()}>
+              {/* Scrubber */}
+              <div
+                class="fp-seek-wrap"
+                role="slider"
+                aria-label="Seek timeline"
+                aria-valuemin={0}
+                aria-valuemax={Math.round(duration)}
+                aria-valuenow={Math.round(currentTime)}
+                onMouseMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                  setHoverSeek({ x: e.clientX - rect.left, time: ratio * duration });
+                }}
+                onMouseLeave={() => setHoverSeek(null)}
+                onClick={(e) => {
+                  if (!videoRef.current || duration <= 0) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                  videoRef.current.currentTime = ratio * duration;
+                }}
+              >
+                {hoverSeek && duration > 0 && (
+                  <span class="fp-seek-tip" style={{ left: `${hoverSeek.x}px` }}>
+                    {formatTime(hoverSeek.time)}
+                  </span>
+                )}
+                <div class="fp-seek-track">
+                  <div class="fp-seek-fill" style={{ width: `${progressPct}%` }} />
+                </div>
+              </div>
+
+              <div class="fp-ctrl-row">
+                <div class="fp-ctrl-group">
+                  <button
+                    type="button"
+                    class="fp-icon-btn"
+                    aria-label={paused ? 'Play' : 'Pause'}
+                    title="Play / Pause (Space)"
+                    onClick={togglePlay}
+                  >
+                    {paused ? (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="6 4 20 12 6 20 6 4" />
+                      </svg>
+                    ) : (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="6" y="4" width="4" height="16" rx="1" />
+                        <rect x="14" y="4" width="4" height="16" rx="1" />
+                      </svg>
+                    )}
+                  </button>
+
+                  {playlist.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        class="fp-icon-btn"
+                        aria-label="Previous file"
+                        disabled={activeIndex <= 0}
+                        onClick={() => playIndex(activeIndex - 1)}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                          <rect x="4" y="5" width="2.5" height="14" rx="1" />
+                          <polygon points="19 5 9 12 19 19 19 5" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        class="fp-icon-btn"
+                        aria-label="Next file"
+                        disabled={activeIndex >= playlist.length - 1}
+                        onClick={() => playIndex(activeIndex + 1)}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                          <polygon points="5 5 15 12 5 19 5 5" />
+                          <rect x="17.5" y="5" width="2.5" height="14" rx="1" />
+                        </svg>
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    class="fp-icon-btn mono"
+                    title={`Back ${settings.seekSeconds}s (←)`}
+                    onClick={() => seekBy(-settings.seekSeconds)}
+                  >
+                    -{settings.seekSeconds}s
+                  </button>
+                  <button
+                    type="button"
+                    class="fp-icon-btn mono"
+                    title={`Forward ${settings.seekSeconds}s (→)`}
+                    onClick={() => seekBy(settings.seekSeconds)}
+                  >
+                    +{settings.seekSeconds}s
+                  </button>
+
+                  {/* VLC Volume 0-200% Cluster */}
+                  <div class="fp-vol-cluster">
+                    <button
+                      type="button"
+                      class="fp-icon-btn"
+                      aria-label={muted ? 'Unmute' : 'Mute'}
+                      title="Mute / Unmute (M)"
+                      onClick={toggleMute}
+                    >
+                      {muted || volPct === 0 ? (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                          <line x1="23" y1="9" x2="17" y2="15" />
+                          <line x1="17" y1="9" x2="23" y2="15" />
+                        </svg>
+                      ) : (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                          {volPct > 100 && <path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="#fbbf24" />}
+                        </svg>
+                      )}
+                    </button>
+                    <input
+                      type="range"
+                      class={`fp-vol-range ${volPct > 100 ? 'boosted' : ''}`}
+                      aria-label="Volume (0 to 200 percent)"
+                      min="0"
+                      max="2"
+                      step="0.05"
+                      value={muted ? 0 : volume}
+                      onInput={(e) => applyVolume(Number((e.currentTarget as HTMLInputElement).value), false)}
+                    />
+                    <span class={`fp-vol-readout ${volPct > 100 ? 'boosted' : ''}`}>{volPct}%</span>
+                  </div>
+
+                  <span class="fp-time">
+                    {formatTime(currentTime)} / {formatTime(duration)}
+                  </span>
+                </div>
+
+                <div class="fp-ctrl-group">
+                  {/* Audio Track Selector (when multiple tracks exist) */}
+                  {audioTracks.length > 1 && (
+                    <div class="fp-menu-anchor">
+                      <button
+                        type="button"
+                        class={`fp-icon-btn ${openMenu === 'audio' ? 'active' : ''}`}
+                        aria-label="Audio tracks"
+                        onClick={() => setOpenMenu((m) => (m === 'audio' ? 'none' : 'audio'))}
+                      >
+                        Audio
+                      </button>
+                      {openMenu === 'audio' && (
+                        <div class="fp-popover">
+                          <div class="fp-popover-title">Audio Track</div>
+                          {audioTracks.map((t) => (
+                            <button
+                              key={t.index}
+                              type="button"
+                              class={`fp-menu-item ${t.enabled ? 'active' : ''}`}
+                              onClick={() => selectAudioTrack(t.index)}
+                            >
+                              <span class="left">
+                                <span class="fp-menu-dot" />
+                                <span class="label">{t.label}</span>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Subtitle Track Picker + Delay Sync + Load .srt/.vtt/.ass */}
+                  <div class="fp-menu-anchor">
+                    <button
+                      type="button"
+                      class={`fp-icon-btn ${hasAnySubActive || openMenu === 'subs' ? 'active' : ''}`}
+                      aria-label="Subtitle tracks"
+                      title="Subtitle tracks & sync (V to cycle, G/H delay)"
+                      onClick={() => setOpenMenu((m) => (m === 'subs' ? 'none' : 'subs'))}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <rect x="2" y="4" width="20" height="16" rx="3" />
+                        <path d="M10 9.5a2.5 2.5 0 1 0 0 5M17 9.5a2.5 2.5 0 1 0 0 5" />
+                      </svg>
+                    </button>
+                    {openMenu === 'subs' && (
+                      <div class="fp-popover">
+                        <div class="fp-popover-title">
+                          Subtitles ({subTracks.length + nativeSubCount})
+                        </div>
+                        <button
+                          type="button"
+                          class={`fp-menu-item ${!hasAnySubActive ? 'active' : ''}`}
+                          onClick={() => {
+                            selectSubtitleTrack(null);
+                            setOpenMenu('none');
+                          }}
+                        >
+                          <span class="left">
+                            <span class="fp-menu-dot" />
+                            <span class="label">Off</span>
+                          </span>
+                        </button>
+                        {subtitleOptions.map((track) => (
+                          <button
+                            key={track.id}
+                            type="button"
+                            class={`fp-menu-item ${track.active ? 'active' : ''}`}
+                            onClick={() => {
+                              selectSubtitleTrack(track.id);
+                              setOpenMenu('none');
+                            }}
+                          >
+                            <span class="left">
+                              <span class="fp-menu-dot" />
+                              <span class="label">{track.label}</span>
+                            </span>
+                          </button>
+                        ))}
+                        <div class="fp-menu-divider" />
+                        <div class="fp-delay-row">
+                          <span>Sync {subDelay >= 0 ? `+${subDelay.toFixed(1)}s` : `${subDelay.toFixed(1)}s`}</span>
+                          <div class="fp-delay-btns">
+                            <button type="button" class="fp-delay-btn" onClick={() => adjustSubDelay(-0.5)}>
+                              -0.5
+                            </button>
+                            <button type="button" class="fp-delay-btn" onClick={() => { setSubDelay(0); showOsd('Sub delay 0.0s'); }}>
+                              0
+                            </button>
+                            <button type="button" class="fp-delay-btn" onClick={() => adjustSubDelay(0.5)}>
+                              +0.5
+                            </button>
+                          </div>
+                        </div>
+                        <div class="fp-menu-divider" />
+                        <button
+                          type="button"
+                          class="fp-menu-item"
+                          onClick={() => {
+                            setOpenMenu('none');
+                            subInputRef.current?.click();
+                          }}
+                        >
+                          <span class="left">
+                            <span class="label">+ Load .srt / .vtt / .ass…</span>
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Playback Speed */}
+                  <button
+                    type="button"
+                    class="fp-icon-btn mono"
+                    title="Cycle playback speed ([ / ])"
+                    onClick={() => {
+                      const presets = settings.speedPresets.length ? settings.speedPresets : [0.5, 1, 1.25, 1.5, 2];
+                      const next = presets.find((p) => p > speed + 0.01) ?? presets[0] ?? 1;
+                      applySpeed(next);
+                    }}
+                  >
+                    {speed}×
+                  </button>
+
+                  {/* Aspect / Fit mode */}
+                  <button
+                    type="button"
+                    class="fp-icon-btn mono"
+                    title="Cycle aspect ratio / fit mode (A)"
+                    onClick={() => {
+                      const next = FIT_MODES[(FIT_MODES.indexOf(fitMode) + 1) % FIT_MODES.length] ?? 'contain';
+                      setFitMode(next);
+                      showOsd(`Aspect: ${FIT_LABELS[next]}`);
+                    }}
+                  >
+                    {FIT_LABELS[fitMode]}
+                  </button>
+
+                  {/* Loop toggle */}
+                  <button
+                    type="button"
+                    class={`fp-icon-btn ${loop ? 'active' : ''}`}
+                    aria-label="Toggle loop"
+                    title="Loop current file"
+                    onClick={() => {
+                      setLoop((prev) => {
+                        showOsd(!prev ? 'Loop On' : 'Loop Off');
+                        return !prev;
+                      });
+                    }}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                      <polyline points="17 1 21 5 17 9" />
+                      <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                      <polyline points="7 23 3 19 7 15" />
+                      <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                    </svg>
+                  </button>
+
+                  {/* Fullscreen */}
+                  <button
+                    type="button"
+                    class="fp-icon-btn"
+                    aria-label="Fullscreen"
+                    title="Fullscreen (F)"
+                    onClick={toggleFullscreen}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                      <polyline points="15 3 21 3 21 9" />
+                      <polyline points="9 21 3 21 3 15" />
+                      <line x1="21" y1="3" x2="14" y2="10" />
+                      <line x1="3" y1="21" x2="10" y2="14" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Collapsible Playlist Drawer */}
+      {playlistOpen && activeItem && (
+        <aside class="fp-playlist" onClick={(e) => e.stopPropagation()}>
+          <div class="fp-playlist-head">
+            <strong>Playlist ({playlist.length})</strong>
+            <button type="button" class="fp-pill-btn" onClick={() => mediaInputRef.current?.click()}>
+              + Add
+            </button>
+          </div>
+          <div class="fp-playlist-list">
+            {playlist.map((item, idx) => (
+              <div
+                key={item.id}
+                class={`fp-playlist-item ${idx === activeIndex ? 'active' : ''}`}
+                role="button"
+                tabIndex={0}
+                onClick={() => playIndex(idx)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') playIndex(idx);
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div class="fp-playlist-name">{item.name}</div>
+                  <div class="fp-playlist-meta">
+                    {item.isAudioOnly ? 'Audio' : 'Video'}
+                    {item.size ? ` · ${formatBytes(item.size)}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="fp-remove-btn"
+                  aria-label={`Remove ${item.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeMediaItem(item.id);
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        </aside>
+      )}
+    </div>
+  );
+}
