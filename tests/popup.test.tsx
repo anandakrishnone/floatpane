@@ -39,6 +39,7 @@ describe('Popup App', () => {
         preferredMode: 'auto',
         autoPiP: true,
         drmSafeMode: false,
+        autoScroll: false,
       },
     };
 
