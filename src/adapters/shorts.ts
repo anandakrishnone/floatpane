@@ -398,6 +398,7 @@ export class ShortsAutoScroller {
   private pollTimer: number | null = null;
   private boundVideo: HTMLVideoElement | null = null;
   private boundSrc = '';
+  private boundUrl = '';
   private lastTime = 0;
   private peakTime = 0;
   private lastAdvanceAt = 0;
@@ -425,6 +426,7 @@ export class ShortsAutoScroller {
 
   private resetClipTracking(video: HTMLVideoElement | null): void {
     this.boundSrc = video ? video.currentSrc || video.src || '' : '';
+    this.boundUrl = this.win.location.pathname;
     const cur = video?.currentTime ?? 0;
     this.lastTime = cur;
     this.peakTime = cur;
@@ -442,19 +444,21 @@ export class ShortsAutoScroller {
   private readonly onSeeking = () => {
     if (!this.enabled || !this.boundVideo) return;
     const video = this.boundVideo;
+    if (video.paused && !video.ended) return;
     const dur = video.duration;
     const cur = video.currentTime;
     if (!Number.isFinite(dur) || dur < 1.5) return;
-    // Catch YouTube Shorts native loop seeking straight from end back to 0s
-    if (video.loop && this.peakTime >= dur - 1.2 && cur < 0.5) {
+    // Catch both native <video loop> and JS-driven loops seeking straight from end back to 0s
+    if (this.peakTime >= Math.max(1.2, dur - 1.2) && cur < 0.45) {
       this.triggerAdvance();
     }
   };
 
   private inspectVideoProgress(video: HTMLVideoElement): void {
     const src = video.currentSrc || video.src || '';
-    if (src && src !== this.boundSrc) {
-      // YouTube Shorts reuses the same <video> node across clips
+    const path = this.win.location.pathname;
+    if ((src && src !== this.boundSrc) || path !== this.boundUrl) {
+      // YouTube Shorts reuses the same <video> node across clips and SPA route swaps
       this.resetClipTracking(video);
       return;
     }
@@ -567,41 +571,46 @@ export const shortsAdapter: SiteAdapter = {
 
     const title = extractShortTitle(ctx.doc, ctx.win, platform, video);
     let autoScrollOn = Boolean(ctx.siteConfig.autoScroll);
+    const isAutoScrollOn = () =>
+      ctx.getSiteConfig ? Boolean(ctx.getSiteConfig().autoScroll) : autoScrollOn;
     let currentVideo: HTMLVideoElement = video;
 
-    const buildActions = (): PiPAction[] => [
-      {
-        id: 'prev-short',
-        label: 'Previous',
-        icon: '↑',
-        title: platform === 'youtube-shorts' ? 'Previous Short' : 'Previous Reel',
-        run: () => {
-          navigateShortOrReel(ctx.doc, ctx.win, platform, 'prev', { instant: ctx.doc.hidden });
+    const buildActions = (): PiPAction[] => {
+      const activeAuto = isAutoScrollOn();
+      return [
+        {
+          id: 'prev-short',
+          label: 'Previous',
+          icon: '↑',
+          title: platform === 'youtube-shorts' ? 'Previous Short' : 'Previous Reel',
+          run: () => {
+            navigateShortOrReel(ctx.doc, ctx.win, platform, 'prev', { instant: ctx.doc.hidden });
+          },
         },
-      },
-      {
-        id: 'next-short',
-        label: 'Next',
-        icon: '↓',
-        title: platform === 'youtube-shorts' ? 'Next Short' : 'Next Reel',
-        run: () => {
-          navigateShortOrReel(ctx.doc, ctx.win, platform, 'next', { instant: ctx.doc.hidden });
+        {
+          id: 'next-short',
+          label: 'Next',
+          icon: '↓',
+          title: platform === 'youtube-shorts' ? 'Next Short' : 'Next Reel',
+          run: () => {
+            navigateShortOrReel(ctx.doc, ctx.win, platform, 'next', { instant: ctx.doc.hidden });
+          },
         },
-      },
-      {
-        id: 'auto-scroll',
-        label: 'Auto',
-        icon: '⇩',
-        active: autoScrollOn,
-        title: autoScrollOn
-          ? 'Auto-Scroll ON (click to pause)'
-          : 'Auto-Scroll OFF (automatically play next Short/Reel)',
-        run: () => {
-          autoScrollOn = !autoScrollOn;
-          void ctx.onUpdateSiteOverride?.({ autoScroll: autoScrollOn });
+        {
+          id: 'auto-scroll',
+          label: 'Auto',
+          icon: '⇩',
+          active: activeAuto,
+          title: activeAuto
+            ? 'Auto-Scroll ON (click to pause)'
+            : 'Auto-Scroll OFF (automatically play next Short/Reel)',
+          run: () => {
+            autoScrollOn = !isAutoScrollOn();
+            void ctx.onUpdateSiteOverride?.({ autoScroll: autoScrollOn });
+          },
         },
-      },
-    ];
+      ];
+    };
 
     const observeActiveVideo = (onVideoChange: (nextVideo: HTMLVideoElement) => void) => {
       const checkForActiveVideo = () => {
