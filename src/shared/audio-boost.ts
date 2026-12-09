@@ -10,6 +10,7 @@ export class AudioBoostController {
   private gainNode: GainNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
   private level = 1;
+  private silenced = false;
 
   constructor(private readonly media: HTMLMediaElement) {
     this.level = media.muted ? 0 : media.volume;
@@ -19,6 +20,34 @@ export class AudioBoostController {
     return this.media.muted ? 0 : this.level;
   }
 
+  /**
+   * Silence the native <video>/<audio> output via Web Audio (gain = 0) while leaving
+   * HTMLMediaElement.muted free to mirror user mute state to native PiP controls.
+   * Returns true when Web Audio silencing succeeded, or false if unavailable.
+   */
+  setPassthroughSilenced(silenced: boolean): boolean {
+    this.silenced = silenced;
+    if (silenced) {
+      this.ensureGraph();
+      if (!this.gainNode) return false;
+      this.gainNode.gain.value = 0;
+      return true;
+    }
+    if (this.gainNode) {
+      this.gainNode.gain.value = this.level > 1 ? this.level : 1;
+    }
+    if (this.ctx?.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+    return true;
+  }
+
+  resume(): void {
+    if (this.ctx?.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+  }
+
   setLevel(rawLevel: number): number {
     const clamped = Math.max(0, Math.min(2, Number.isFinite(rawLevel) ? rawLevel : 1));
     this.level = clamped;
@@ -26,7 +55,7 @@ export class AudioBoostController {
     if (clamped === 0) {
       this.media.muted = true;
       this.media.volume = 0;
-      if (this.gainNode) this.gainNode.gain.value = 1;
+      if (this.gainNode && !this.silenced) this.gainNode.gain.value = 1;
       return 0;
     }
 
@@ -34,7 +63,10 @@ export class AudioBoostController {
 
     if (clamped <= 1) {
       this.media.volume = clamped;
-      if (this.gainNode) this.gainNode.gain.value = 1;
+      if (this.gainNode && !this.silenced) this.gainNode.gain.value = 1;
+      if (!this.silenced && this.ctx?.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
       return clamped;
     }
 
@@ -44,7 +76,7 @@ export class AudioBoostController {
     if (this.ctx?.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
-    if (this.gainNode) {
+    if (this.gainNode && !this.silenced) {
       this.gainNode.gain.value = clamped;
     }
     return clamped;
