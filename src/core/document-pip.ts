@@ -91,6 +91,12 @@ function resolveActionIcon(action: PiPAction): { icon?: PiPIconName; showLabel: 
       return { icon: action.active ? 'heartFilled' : 'heart', showLabel: false };
     case 'mute':
       return { icon: 'volume', showLabel: false };
+    case 'auto-scroll':
+      return { icon: 'autoScroll', showLabel: true };
+    case 'prev-short':
+      return { icon: 'up', showLabel: false };
+    case 'next-short':
+      return { icon: 'down', showLabel: false };
     default:
       return { showLabel: true };
   }
@@ -109,6 +115,10 @@ export class DocumentPiPEngine {
 
   isActive(): boolean {
     return Boolean(this.pipWindow && !this.pipWindow.closed);
+  }
+
+  getActiveVideo(): HTMLVideoElement | null {
+    return this.isActive() ? (this.activeSession?.video ?? null) : null;
   }
 
   getActiveSession(): AdapterSession | null {
@@ -399,13 +409,33 @@ export class DocumentPiPEngine {
     stage.className = 'fp-stage';
 
     const reparentTarget = session.targetElement ?? session.video ?? null;
+    let currentHandle: ReparentHandle | null = null;
     if (reparentTarget) {
-      const handle = this.reparentNode(
+      currentHandle = this.reparentNode(
         reparentTarget,
         stage,
         `Floating in FloatPane (${session.title})`,
       );
-      this.cleanupFns.push(() => handle.restore());
+      this.cleanupFns.push(() => {
+        currentHandle?.restore();
+        currentHandle = null;
+      });
+    }
+
+    if (session.observeActiveVideo) {
+      const stopObserving = session.observeActiveVideo((nextVideo) => {
+        if (this.closing || !this.pipWindow || this.pipWindow.closed) return;
+        if (nextVideo === session.video) return;
+        currentHandle?.restore();
+        session.video = nextVideo;
+        session.targetElement = nextVideo;
+        currentHandle = this.reparentNode(
+          nextVideo,
+          stage,
+          `Floating in FloatPane (${session.title})`,
+        );
+      });
+      this.cleanupFns.push(stopObserving);
     }
 
     // Single-click video stage to play/pause
@@ -611,7 +641,8 @@ export class DocumentPiPEngine {
     dock.className = 'fp-dock';
     dock.addEventListener('click', (e) => e.stopPropagation());
 
-    const video = session.video ?? null;
+    const getVideo = (): HTMLVideoElement | null => session.video ?? null;
+    const video = getVideo();
 
     // 1. Subtle chapter title + monospace timecode row + segmented chapter scrubber
     let chapterLabelEl: HTMLSpanElement | null = null;
@@ -623,11 +654,17 @@ export class DocumentPiPEngine {
 
     const seekToSeconds = (sec: number) => {
       if (!Number.isFinite(sec)) return;
-      const clamped = Math.max(0, video && Number.isFinite(video.duration) && video.duration > 0 ? Math.min(sec, video.duration) : sec);
+      const curVideo = getVideo();
+      const clamped = Math.max(
+        0,
+        curVideo && Number.isFinite(curVideo.duration) && curVideo.duration > 0
+          ? Math.min(sec, curVideo.duration)
+          : sec,
+      );
       if (session.seekTo) {
         session.seekTo(clamped);
-      } else if (video) {
-        video.currentTime = clamped;
+      } else if (curVideo) {
+        curVideo.currentTime = clamped;
       }
     };
 
@@ -728,15 +765,17 @@ export class DocumentPiPEngine {
 
       let dragging = false;
       const seekFromClientX = (clientX: number) => {
-        if (!scrubberEl || !Number.isFinite(video.duration) || video.duration <= 0) return;
+        const curVid = getVideo();
+        if (!scrubberEl || !curVid || !Number.isFinite(curVid.duration) || curVid.duration <= 0) return;
         const rect = scrubberEl.getBoundingClientRect();
         if (rect.width <= 0) return;
         const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-        seekToSeconds(pct * video.duration);
+        seekToSeconds(pct * curVid.duration);
       };
 
       scrubberEl.addEventListener('pointerdown', (ev) => {
-        if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+        const curVid = getVideo();
+        if (!curVid || !Number.isFinite(curVid.duration) || curVid.duration <= 0) return;
         const rect = scrubberEl?.getBoundingClientRect();
         if (!rect || rect.width <= 0) return;
         dragging = true;
@@ -793,8 +832,9 @@ export class DocumentPiPEngine {
 
     const getEffectiveVolume = (): number => {
       if (session.getVolume) return session.getVolume();
-      if (!video) return 1;
-      return video.muted ? 0 : video.volume;
+      const curVid = getVideo();
+      if (!curVid) return 1;
+      return curVid.muted ? 0 : curVid.volume;
     };
 
     const maxVol = session.maxVolume ?? 1;
@@ -1163,8 +1203,9 @@ export class DocumentPiPEngine {
     let lastMuteState: boolean | null = null;
 
     const syncState = () => {
-      if (video) {
-        const isPaused = video.paused;
+      const curVid = getVideo();
+      if (curVid) {
+        const isPaused = curVid.paused;
         if (playBtn && lastPlayState !== isPaused) {
           lastPlayState = isPaused;
           setButtonIcon(pipDoc, playBtn, isPaused ? 'play' : 'pause');
@@ -1172,7 +1213,7 @@ export class DocumentPiPEngine {
         }
 
         const level = Math.max(0, Math.min(maxVol, getEffectiveVolume()));
-        const isMuted = video.muted || level === 0;
+        const isMuted = curVid.muted || level === 0;
         if (muteBtn && lastMuteState !== isMuted) {
           lastMuteState = isMuted;
           setButtonIcon(pipDoc, muteBtn, isMuted ? 'muted' : 'volume');
@@ -1190,11 +1231,11 @@ export class DocumentPiPEngine {
         renderAudioPicker();
 
         if (speedBtn) {
-          speedBtn.textContent = `${clampRate(video.playbackRate || 1)}×`;
+          speedBtn.textContent = `${clampRate(curVid.playbackRate || 1)}×`;
         }
 
-        const dur = video.duration;
-        const cur = video.currentTime;
+        const dur = curVid.duration;
+        const cur = curVid.currentTime;
         const chapters = session.chapters ? session.chapters() : [];
         rebuildSegments(chapters, dur);
 
