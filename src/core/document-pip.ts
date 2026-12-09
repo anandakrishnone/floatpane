@@ -787,6 +787,9 @@ export class DocumentPiPEngine {
     let ccWrap: HTMLDivElement | null = null;
     let ccBtn: HTMLButtonElement | null = null;
     let ccMenu: HTMLDivElement | null = null;
+    let audioWrap: HTMLDivElement | null = null;
+    let audioBtn: HTMLButtonElement | null = null;
+    let audioMenu: HTMLDivElement | null = null;
 
     const getEffectiveVolume = (): number => {
       if (session.getVolume) return session.getVolume();
@@ -939,9 +942,105 @@ export class DocumentPiPEngine {
 
     const onDocCloseMenu = () => {
       if (ccMenu && !ccMenu.hidden) ccMenu.hidden = true;
+      if (audioMenu && !audioMenu.hidden) audioMenu.hidden = true;
     };
     pipDoc.addEventListener('click', onDocCloseMenu);
     this.cleanupFns.push(() => pipDoc.removeEventListener('click', onDocCloseMenu));
+
+    // Built-in Audio Track Switcher (when 2+ embedded or external audio tracks exist)
+    interface ExtendedAudioVideo extends HTMLVideoElement {
+      audioTracks?: ArrayLike<{ label?: string; language?: string; enabled: boolean }>;
+    }
+    const resolveAudioOptions = () => {
+      if (session.audioTracks) return session.audioTracks();
+      const extVid = video as ExtendedAudioVideo | null;
+      if (!extVid?.audioTracks || extVid.audioTracks.length < 2) return [];
+      const tracks: Array<{ id: string; label: string; lang?: string; active: boolean }> = [];
+      for (let i = 0; i < extVid.audioTracks.length; i += 1) {
+        const t = extVid.audioTracks[i];
+        if (!t) continue;
+        tracks.push({
+          id: `native-audio-${i}`,
+          label: t.label || t.language || `Audio ${i + 1}`,
+          lang: t.language || undefined,
+          active: Boolean(t.enabled),
+        });
+      }
+      return tracks;
+    };
+
+    const selectAudioOption = (trackId: string) => {
+      if (session.selectAudioTrack) {
+        session.selectAudioTrack(trackId);
+      } else {
+        const extVid = video as ExtendedAudioVideo | null;
+        if (extVid?.audioTracks) {
+          for (let i = 0; i < extVid.audioTracks.length; i += 1) {
+            const t = extVid.audioTracks[i];
+            if (t) t.enabled = `native-audio-${i}` === trackId;
+          }
+        }
+      }
+      renderAudioPicker();
+    };
+
+    audioWrap = pipDoc.createElement('div');
+    audioWrap.className = 'fp-cc-wrap';
+    audioWrap.hidden = true;
+
+    audioBtn = pipDoc.createElement('button');
+    audioBtn.type = 'button';
+    audioBtn.className = 'fp-btn';
+    audioBtn.setAttribute('aria-label', 'Audio track');
+    audioBtn.title = 'Switch audio track';
+    setButtonIcon(pipDoc, audioBtn, 'audioTrack');
+
+    audioMenu = pipDoc.createElement('div');
+    audioMenu.className = 'fp-track-menu';
+    audioMenu.hidden = true;
+
+    audioBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (ccMenu) ccMenu.hidden = true;
+      if (audioMenu) audioMenu.hidden = !audioMenu.hidden;
+    });
+
+    audioWrap.append(audioBtn, audioMenu);
+    rightGroup.appendChild(audioWrap);
+
+    let lastAudioSig = '';
+    const renderAudioPicker = () => {
+      if (!audioWrap || !audioBtn || !audioMenu) return;
+      const tracks = resolveAudioOptions();
+      if (tracks.length < 2) {
+        audioWrap.hidden = true;
+        return;
+      }
+      audioWrap.hidden = false;
+      const sig = tracks.map((t) => `${t.id}:${t.label}:${t.active ? 1 : 0}`).join('|');
+      if (sig === lastAudioSig) return;
+      lastAudioSig = sig;
+
+      audioMenu.textContent = '';
+      for (const track of tracks) {
+        const item = pipDoc.createElement('button');
+        item.type = 'button';
+        item.className = 'fp-track-item';
+        item.dataset.active = track.active ? 'true' : 'false';
+        const dot = pipDoc.createElement('span');
+        dot.className = 'fp-track-dot';
+        const text = pipDoc.createElement('span');
+        text.textContent = track.label;
+        item.append(dot, text);
+        item.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          selectAudioOption(track.id);
+          if (audioMenu) audioMenu.hidden = true;
+        });
+        audioMenu.appendChild(item);
+      }
+    };
+    renderAudioPicker();
 
     ccWrap.append(ccBtn, ccMenu);
     rightGroup.appendChild(ccWrap);
@@ -1088,6 +1187,7 @@ export class DocumentPiPEngine {
           volPctEl.dataset.boost = level > 1.001 ? 'true' : 'false';
         }
         renderTrackPicker();
+        renderAudioPicker();
 
         if (speedBtn) {
           speedBtn.textContent = `${clampRate(video.playbackRate || 1)}×`;
