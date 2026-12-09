@@ -31,6 +31,13 @@ export interface ChapterItem {
   startSeconds: number;
 }
 
+export interface SubtitleTrackOption {
+  id: string;
+  label: string;
+  lang?: string;
+  active: boolean;
+}
+
 export interface WidgetPreset {
   id: string;
   label: string;
@@ -91,6 +98,10 @@ export interface AdapterSession {
   togglePlay?: () => void;
   toggleMute?: () => void;
   setVolume?: (volume: number) => void;
+  getVolume?: () => number;
+  maxVolume?: number;
+  subtitleTracks?: () => SubtitleTrackOption[];
+  selectSubtitleTrack?: (trackId: string | null) => void;
   defaultSize?: WindowSize;
   drmProtected?: boolean;
   preservePageStyles?: boolean;
