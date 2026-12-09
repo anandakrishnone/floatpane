@@ -116,4 +116,77 @@ describe('Shorts & Reels Adapter', () => {
 
     scroller.stop();
   });
+
+  it('extracts Instagram Reels @handle + caption and clicks official Reels toolbar controls', async () => {
+    document.body.innerHTML = `
+      <main>
+        <div class="reel-card">
+          <a href="/bhavanipayan/reels/" aria-label="bhavanipayan reels"></a>
+          <div role="button">Follow</div>
+          <div role="button">#muruga #tamilkadavul Temple vlog</div>
+          <div class="vid-slot"></div>
+        </div>
+      </main>
+      <div role="toolbar" aria-label="Reels navigation controls">
+        <div role="button" aria-label="Navigate to previous Reel" aria-disabled="true"></div>
+        <div role="button" aria-label="Navigate to next Reel"></div>
+      </div>
+    `;
+    const slot = document.querySelector('.vid-slot')!;
+    const vid = mountShortVideo(30, 5);
+    slot.appendChild(vid);
+
+    const nextClick = vi.fn();
+    document
+      .querySelector('[aria-label="Navigate to next Reel"]')
+      ?.addEventListener('click', nextClick);
+
+    const url = new URL('https://www.instagram.com/reels/DfO38zFp49L/');
+    const session = shortsAdapter.createSession({
+      doc: document,
+      win: window,
+      url,
+      settings: DEFAULT_SETTINGS,
+      siteConfig: resolveSiteConfig(DEFAULT_SETTINGS, url.hostname),
+    });
+
+    expect(session).not.toBeNull();
+    expect(session?.title).toBe('@bhavanipayan · #muruga #tamilkadavul Temple vlog');
+
+    const nextAction = session?.actions?.().find((a) => a.id === 'next-short');
+    await nextAction?.run();
+    expect(nextClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('ShortsAutoScroller advances via unthrottled timeupdate/ended events even in background tabs', () => {
+    document.body.innerHTML = `
+      <div role="toolbar" aria-label="Reels navigation controls">
+        <div role="button" aria-label="Navigate to next Reel"></div>
+      </div>
+    `;
+    const nextClick = vi.fn();
+    document
+      .querySelector('[aria-label="Navigate to next Reel"]')
+      ?.addEventListener('click', nextClick);
+
+    const video = mountShortVideo(20, 10);
+    const scroller = new ShortsAutoScroller(
+      document,
+      window,
+      () => video,
+      () => 'instagram-reels',
+    );
+    scroller.setEnabled(true);
+
+    // Mid-clip progress should not advance
+    video.currentTime = 12;
+    video.dispatchEvent(new Event('timeupdate'));
+    expect(nextClick).not.toHaveBeenCalled();
+
+    // Ended event advances immediately without waiting for setInterval
+    video.dispatchEvent(new Event('ended'));
+    expect(nextClick).toHaveBeenCalledTimes(1);
+
+    scroller.stop();
+  });
 });
