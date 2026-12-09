@@ -1070,11 +1070,15 @@ export class DocumentPiPEngine {
         item.type = 'button';
         item.className = 'fp-track-item';
         item.dataset.active = track.active ? 'true' : 'false';
-        const dot = pipDoc.createElement('span');
-        dot.className = 'fp-track-dot';
         const text = pipDoc.createElement('span');
         text.textContent = track.label;
-        item.append(dot, text);
+        item.appendChild(text);
+        if (track.active) {
+          const check = pipDoc.createElement('span');
+          check.className = 'fp-track-check';
+          check.textContent = '✓';
+          item.appendChild(check);
+        }
         item.addEventListener('click', (ev) => {
           ev.stopPropagation();
           selectAudioOption(track.id);
@@ -1110,11 +1114,15 @@ export class DocumentPiPEngine {
         item.type = 'button';
         item.className = 'fp-track-item';
         item.dataset.active = active ? 'true' : 'false';
-        const dot = pipDoc.createElement('span');
-        dot.className = 'fp-track-dot';
         const text = pipDoc.createElement('span');
         text.textContent = label;
-        item.append(dot, text);
+        item.appendChild(text);
+        if (active) {
+          const check = pipDoc.createElement('span');
+          check.className = 'fp-track-check';
+          check.textContent = '✓';
+          item.appendChild(check);
+        }
         item.addEventListener('click', (ev) => {
           ev.stopPropagation();
           selectTrackOption(id);
