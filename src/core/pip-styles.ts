@@ -389,6 +389,141 @@ html, body {
   color: #ffffff;
 }
 
+/* Inline Expandable Volume Slider (0-100% or 0-200% boost) */
+.fp-vol-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  border-radius: 7px;
+  transition: gap 180ms var(--fp-ease-out), background 160ms ease;
+}
+
+.fp-vol-wrap:hover,
+.fp-vol-wrap:focus-within {
+  gap: 5px;
+  padding-right: 6px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.fp-vol-slider {
+  width: 0;
+  opacity: 0;
+  margin: 0;
+  height: 16px;
+  accent-color: #ffffff;
+  cursor: pointer;
+  pointer-events: none;
+  transition: width 200ms var(--fp-ease-out), opacity 160ms ease;
+}
+
+.fp-vol-wrap:hover .fp-vol-slider,
+.fp-vol-wrap:focus-within .fp-vol-slider {
+  width: 58px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.fp-vol-slider[data-boost="true"] {
+  accent-color: #f59e0b;
+}
+
+.fp-vol-pct {
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  font-family: var(--fp-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.82);
+  transition: max-width 200ms var(--fp-ease-out), opacity 160ms ease;
+}
+
+.fp-vol-wrap:hover .fp-vol-pct,
+.fp-vol-wrap:focus-within .fp-vol-pct {
+  max-width: 34px;
+  opacity: 1;
+}
+
+.fp-vol-pct[data-boost="true"] {
+  color: #fbbf24;
+}
+
+/* Floating Subtitle Track Picker Menu */
+.fp-cc-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.fp-track-menu {
+  position: absolute;
+  right: 0;
+  bottom: 34px;
+  min-width: 158px;
+  max-width: 220px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 10px;
+  background: rgba(16, 19, 25, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 20;
+}
+
+.fp-track-menu[hidden] {
+  display: none;
+}
+
+.fp-track-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  font-family: var(--fp-font);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.fp-track-item:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.fp-track-item[data-active="true"] {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.fp-track-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.fp-track-item[data-active="true"] .fp-track-dot {
+  background: #22c55e;
+}
+
 /* Optional Side Panel (Twitch / YouTube Live Chat) */
 .fp-side-panel {
   width: 280px;
