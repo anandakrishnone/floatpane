@@ -100,7 +100,9 @@ export default function App() {
   const [playlistOpen, setPlaylistOpen] = useState<boolean>(false);
   const [openMenu, setOpenMenu] = useState<'none' | 'subs' | 'audio' | 'more'>('none');
   const [draggingFiles, setDraggingFiles] = useState<boolean>(false);
+  const [scrubbing, setScrubbing] = useState<boolean>(false);
   const [hoverSeek, setHoverSeek] = useState<{ x: number; time: number } | null>(null);
+  const [burstIcon, setBurstIcon] = useState<{ id: number; kind: 'play' | 'pause' } | null>(null);
   const [osdText, setOsdText] = useState<string>('');
   const [osdVisible, setOsdVisible] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -115,8 +117,11 @@ export default function App() {
   const extBoostRef = useRef<AudioBoostController | null>(null);
   const mkvEngineRef = useRef<MkvStreamEngine | null>(null);
   const videoPiPRef = useRef<VideoPiPEngine | null>(null);
+  const pipTextTrackRef = useRef<TextTrack | null>(null);
   const hideHudTimer = useRef<number | null>(null);
   const osdTimer = useRef<number | null>(null);
+  const burstTimer = useRef<number | null>(null);
+  const scrubbingRef = useRef<boolean>(false);
 
   // Keep refs synced for live PiP callbacks
   const subTracksRef = useRef<ParsedSubtitleTrack[]>(subTracks);
@@ -218,6 +223,15 @@ export default function App() {
     mkvMetaRef.current = null;
     setMkvMeta(null);
     setMkvSubVersion(0);
+    activeAudioIdRef.current = 'native-0';
+    setActiveAudioId('native-0');
+    if (activeSubIdRef.current?.startsWith('mkv-sub-')) {
+      activeSubIdRef.current = null;
+      setActiveSubId(null);
+    }
+    if (videoRef.current) {
+      videoRef.current.muted = mutedRef.current;
+    }
     if (!activeItem) return;
 
     let cancelled = false;
@@ -299,6 +313,55 @@ export default function App() {
     void mkvSubVersion;
     return getActiveCueTextAt(currentTime);
   }, [activeSubId, subTracks, currentTime, subDelay, mkvSubVersion]);
+
+  // Mirror active subtitles onto a native TextTrack while floating in Frameless Video PiP
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid || typeof vid.addTextTrack !== 'function' || typeof VTTCue === 'undefined') return;
+
+    if (!floating) {
+      if (pipTextTrackRef.current) {
+        pipTextTrackRef.current.mode = 'hidden';
+        const existing = pipTextTrackRef.current.cues;
+        if (existing) {
+          while (existing.length > 0) {
+            pipTextTrackRef.current.removeCue(existing[0]!);
+          }
+        }
+      }
+      return;
+    }
+
+    let track = pipTextTrackRef.current;
+    if (!track) {
+      try {
+        track = vid.addTextTrack('subtitles', 'FloatPane', 'en');
+        pipTextTrackRef.current = track;
+      } catch {
+        return;
+      }
+    }
+
+    track.mode = 'showing';
+    const existing = track.cues;
+    if (existing) {
+      while (existing.length > 0) {
+        try {
+          track.removeCue(existing[0]!);
+        } catch {
+          break;
+        }
+      }
+    }
+    if (activeCueText) {
+      try {
+        const now = Math.max(0, vid.currentTime);
+        track.addCue(new VTTCue(Math.max(0, now - 0.15), now + 10, activeCueText));
+      } catch {
+        // Ignore browser VTTCue bounds edge cases
+      }
+    }
+  }, [floating, activeCueText]);
 
   const isUsingExternalAudio = () => activeAudioIdRef.current.startsWith('ext-audio-');
   const isUsingMkvAudio = () => Boolean(mkvEngineRef.current?.isAudioActive());
@@ -391,12 +454,20 @@ export default function App() {
     showOsd(media.muted ? 'Muted' : `Volume ${Math.round(media.volume * 100)}%`);
   };
 
+  const triggerBurst = (kind: 'play' | 'pause') => {
+    setBurstIcon({ id: Date.now(), kind });
+    if (burstTimer.current) window.clearTimeout(burstTimer.current);
+    burstTimer.current = window.setTimeout(() => setBurstIcon(null), 400);
+  };
+
   const togglePlay = () => {
     const vid = videoRef.current;
     if (!vid) return;
     if (vid.paused) {
+      triggerBurst('play');
       void vid.play().catch(() => undefined);
     } else {
+      triggerBurst('pause');
       vid.pause();
     }
     wakeHud();
@@ -1186,6 +1257,22 @@ export default function App() {
               </div>
             )}
 
+            {/* Tactile Center Play/Pause Burst */}
+            {burstIcon && (
+              <div key={burstIcon.id} class="fp-center-burst" aria-hidden="true">
+                {burstIcon.kind === 'play' ? (
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M7 4.8v14.4a1 1 0 0 0 1.52.85l11.4-7.2a1 1 0 0 0 0-1.7L8.52 3.95A1 1 0 0 0 7 4.8z" />
+                  </svg>
+                ) : (
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="6" y="4" width="4" height="16" rx="1.2" />
+                    <rect x="14" y="4" width="4" height="16" rx="1.2" />
+                  </svg>
+                )}
+              </div>
+            )}
+
             {/* Live Parsed Subtitles Overlay */}
             {activeCueText && !floating && (
               <div class="fp-subtitle-stage" aria-live="polite">
@@ -1200,25 +1287,60 @@ export default function App() {
 
             {/* Clean Minimal Bottom Controls */}
             <div class="fp-bottom-hud" onClick={(e) => e.stopPropagation()}>
-              {/* Scrubber */}
+              {/* Pointer-Capture Drag Scrubber */}
               <div
-                class="fp-seek-wrap"
+                class={`fp-seek-wrap ${scrubbing ? 'scrubbing' : ''}`}
                 role="slider"
                 aria-label="Seek timeline"
                 aria-valuemin={0}
                 aria-valuemax={Math.round(duration)}
                 aria-valuenow={Math.round(currentTime)}
-                onMouseMove={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                  setHoverSeek({ x: e.clientX - rect.left, time: ratio * duration });
-                }}
-                onMouseLeave={() => setHoverSeek(null)}
-                onClick={(e) => {
+                onPointerDown={(e) => {
                   if (!videoRef.current || duration <= 0) return;
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                  scrubbingRef.current = true;
+                  setScrubbing(true);
+                  mkvEngineRef.current?.onVideoPause();
                   const rect = e.currentTarget.getBoundingClientRect();
                   const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                  videoRef.current.currentTime = ratio * duration;
+                  const nextTime = ratio * duration;
+                  videoRef.current.currentTime = nextTime;
+                  setCurrentTime(nextTime);
+                  const tipX = Math.max(24, Math.min(rect.width - 24, ratio * rect.width));
+                  setHoverSeek({ x: tipX, time: nextTime });
+                }}
+                onPointerMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width <= 0) return;
+                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                  const nextTime = ratio * duration;
+                  const tipX = Math.max(24, Math.min(rect.width - 24, ratio * rect.width));
+                  setHoverSeek({ x: tipX, time: nextTime });
+                  if (scrubbingRef.current && videoRef.current && duration > 0) {
+                    videoRef.current.currentTime = nextTime;
+                    setCurrentTime(nextTime);
+                  }
+                }}
+                onPointerUp={(e) => {
+                  if (!scrubbingRef.current) return;
+                  e.currentTarget.releasePointerCapture?.(e.pointerId);
+                  scrubbingRef.current = false;
+                  setScrubbing(false);
+                  setHoverSeek(null);
+                  mkvEngineRef.current?.onVideoSeeked();
+                  syncExternalAudio(true);
+                }}
+                onPointerCancel={(e) => {
+                  if (!scrubbingRef.current) return;
+                  e.currentTarget.releasePointerCapture?.(e.pointerId);
+                  scrubbingRef.current = false;
+                  setScrubbing(false);
+                  setHoverSeek(null);
+                  mkvEngineRef.current?.onVideoSeeked();
+                }}
+                onPointerLeave={() => {
+                  if (!scrubbingRef.current) setHoverSeek(null);
                 }}
               >
                 {hoverSeek && duration > 0 && (
@@ -1229,6 +1351,7 @@ export default function App() {
                 <div class="fp-seek-track">
                   <div class="fp-seek-fill" style={{ width: `${progressPct}%` }} />
                 </div>
+                <span class="fp-seek-thumb" style={{ left: `${progressPct}%` }} aria-hidden="true" />
               </div>
 
               <div class="fp-ctrl-row">
@@ -1500,29 +1623,50 @@ export default function App() {
                         <circle cx="19" cy="12" r="1.7" />
                       </svg>
                     </button>
-                    {openMenu === 'more' && (
+                    {openMenu === 'more' && (() => {
+                      const speedOptions = settings.speedPresets.length
+                        ? settings.speedPresets
+                        : [0.5, 1, 1.25, 1.5, 2];
+                      const speedIdx = Math.max(
+                        0,
+                        speedOptions.findIndex((p) => Math.abs(speed - p) < 0.01),
+                      );
+                      const fitIdx = Math.max(0, FIT_MODES.indexOf(fitMode));
+                      return (
                       <div class="fp-popover fp-popover-more">
                         <div class="fp-more-group">
                           <span class="fp-more-label">Speed</span>
-                          <div class="fp-seg-row">
-                            {(settings.speedPresets.length ? settings.speedPresets : [0.5, 1, 1.25, 1.5, 2]).map(
-                              (preset) => (
-                                <button
-                                  key={preset}
-                                  type="button"
-                                  class={`fp-seg-opt ${Math.abs(speed - preset) < 0.01 ? 'active' : ''}`}
-                                  onClick={() => applySpeed(preset)}
-                                >
-                                  {preset}×
-                                </button>
-                              ),
-                            )}
+                          <div
+                            class="fp-seg-row"
+                            style={{
+                              '--seg-count': String(speedOptions.length),
+                              '--seg-idx': String(speedIdx),
+                            } as Record<string, string>}
+                          >
+                            <span class="fp-seg-thumb" aria-hidden="true" />
+                            {speedOptions.map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                class={`fp-seg-opt ${Math.abs(speed - preset) < 0.01 ? 'active' : ''}`}
+                                onClick={() => applySpeed(preset)}
+                              >
+                                {preset}×
+                              </button>
+                            ))}
                           </div>
                         </div>
 
                         <div class="fp-more-group">
                           <span class="fp-more-label">Aspect</span>
-                          <div class="fp-seg-row">
+                          <div
+                            class="fp-seg-row"
+                            style={{
+                              '--seg-count': String(FIT_MODES.length),
+                              '--seg-idx': String(fitIdx),
+                            } as Record<string, string>}
+                          >
+                            <span class="fp-seg-thumb" aria-hidden="true" />
                             {FIT_MODES.map((mode) => (
                               <button
                                 key={mode}
@@ -1571,7 +1715,8 @@ export default function App() {
                           <span class="fp-menu-badge">S</span>
                         </button>
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
 
                   {/* Frameless Picture-in-Picture (Only PiP Mode) */}
