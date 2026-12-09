@@ -1511,6 +1511,18 @@ export class DocumentPiPEngine {
     }
     const video = session.video;
     if (!video) return;
+    if (!Number.isFinite(video.duration) && video.seekable && video.seekable.length > 0) {
+      try {
+        const min = video.seekable.start(0);
+        const max = video.seekable.end(video.seekable.length - 1);
+        if (Number.isFinite(min) && Number.isFinite(max) && max > min) {
+          video.currentTime = Math.max(min, Math.min(max, video.currentTime + deltaSeconds));
+          return;
+        }
+      } catch {
+        // Fall back to standard clamping below
+      }
+    }
     const max = Number.isFinite(video.duration) ? video.duration : video.currentTime + Math.abs(deltaSeconds);
     video.currentTime = Math.max(0, Math.min(max, video.currentTime + deltaSeconds));
   }
