@@ -1,6 +1,7 @@
 export type PiPMode = 'auto' | 'document' | 'video';
 
 export type AdapterId =
+  | 'shorts'
   | 'youtube'
   | 'ott'
   | 'meetings'
@@ -21,6 +22,7 @@ export interface SiteOverride {
   preferredMode?: PiPMode;
   autoPiP?: boolean;
   drmSafeMode?: boolean;
+  autoScroll?: boolean;
 }
 
 export interface FloatPaneSettings {
@@ -31,6 +33,7 @@ export interface FloatPaneSettings {
   rememberWindowSize: boolean;
   copyPageStylesOnPick: boolean;
   drmSafeModeDefault: boolean;
+  autoScrollDefault: boolean;
   captionFontSize: number;
   enabledAdapters: Record<ToggleableAdapterId, boolean>;
   siteOverrides: Record<string, SiteOverride>;
@@ -44,8 +47,10 @@ export const DEFAULT_SETTINGS: FloatPaneSettings = {
   rememberWindowSize: true,
   copyPageStylesOnPick: true,
   drmSafeModeDefault: true,
+  autoScrollDefault: false,
   captionFontSize: 15,
   enabledAdapters: {
+    shorts: true,
     youtube: true,
     ott: true,
     meetings: true,
@@ -61,6 +66,7 @@ export interface EffectiveSiteConfig {
   preferredMode: PiPMode;
   autoPiP: boolean;
   drmSafeMode: boolean;
+  autoScroll: boolean;
 }
 
 export function resolveSiteConfig(
@@ -73,5 +79,6 @@ export function resolveSiteConfig(
     preferredMode: override?.preferredMode ?? settings.preferredMode,
     autoPiP: override?.autoPiP ?? settings.autoPiP,
     drmSafeMode: override?.drmSafeMode ?? settings.drmSafeModeDefault,
+    autoScroll: override?.autoScroll ?? settings.autoScrollDefault,
   };
 }
