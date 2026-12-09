@@ -185,4 +185,80 @@ describe('Local Media Player (VLC mode)', () => {
       URL.revokeObjectURL = origRevoke;
     }
   });
+
+  it('syncs native PiP mute toggles, hides synthetic FloatPane tracks, renders zero dots, and registers Auto-PiP', async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    const origMediaSession = Object.getOwnPropertyDescriptor(navigator, 'mediaSession');
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:local-pip');
+    URL.revokeObjectURL = vi.fn();
+
+    const handlers = new Map<string, MediaSessionActionHandler | null>();
+    Object.defineProperty(navigator, 'mediaSession', {
+      value: {
+        metadata: null,
+        playbackState: 'none',
+        setActionHandler: vi.fn((action: string, handler: MediaSessionActionHandler | null) => {
+          handlers.set(action, handler);
+        }),
+      },
+      configurable: true,
+    });
+
+    try {
+      const { container, unmount } = render(<PlayerApp />);
+      const mediaInput = container.querySelectorAll('input[type="file"]')[0] as HTMLInputElement;
+      const videoFile = new File(['video-bytes'], 'Movie.mp4', { type: 'video/mp4' });
+      Object.defineProperty(mediaInput, 'files', { value: [videoFile], configurable: true });
+      fireEvent.change(mediaInput);
+
+      await waitFor(() => {
+        expect(screen.getByText('Movie.mp4')).toBeInTheDocument();
+      });
+
+      const videoEl = container.querySelector('video') as HTMLVideoElement;
+      // Inject a synthetic FloatPane PiP mirror track and verify it is filtered out
+      Object.defineProperty(videoEl, 'textTracks', {
+        value: [{ kind: 'subtitles', label: 'FloatPane', language: 'en', mode: 'hidden' }],
+        configurable: true,
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Subtitle tracks' }));
+      expect(screen.getByText('Subtitles (0)')).toBeInTheDocument();
+      expect(screen.queryByText('FloatPane')).not.toBeInTheDocument();
+      expect(container.querySelectorAll('.fp-menu-dot, .has-dot')).toHaveLength(0);
+
+      // Simulate native Chrome Video PiP mute/unmute toggling video.muted
+      videoEl.muted = true;
+      fireEvent.volumeChange(videoEl);
+      await waitFor(() => {
+        expect(screen.getByText('0%')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Unmute' })).toBeInTheDocument();
+      });
+
+      videoEl.muted = false;
+      fireEvent.volumeChange(videoEl);
+      await waitFor(() => {
+        expect(screen.getByText('100%')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Mute' })).toBeInTheDocument();
+      });
+
+      // Auto-PiP MediaSession action must be registered
+      expect(typeof handlers.get('enterpictureinpicture')).toBe('function');
+
+      unmount();
+    } finally {
+      if (origMediaSession) {
+        Object.defineProperty(navigator, 'mediaSession', origMediaSession);
+      } else {
+        delete (navigator as unknown as { mediaSession?: unknown }).mediaSession;
+      }
+      pauseSpy.mockRestore();
+      playSpy.mockRestore();
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
 });
