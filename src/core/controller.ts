@@ -50,6 +50,15 @@ export class FloatPaneController {
   private settings: FloatPaneSettings = structuredClone(DEFAULT_SETTINGS);
   private unwatchSettings: (() => void) | null = null;
   private currentState: ActivePiPState = { active: false, mode: 'none' };
+  private openedByAutoPiP = false;
+  private readonly handleVisibilityChange = () => {
+    if (this.doc.visibilityState !== 'visible') return;
+    if (!this.openedByAutoPiP) return;
+    if (this.docPiP.isActive() || this.videoPiP.isActive()) {
+      this.openedByAutoPiP = false;
+      void this.closePiP();
+    }
+  };
 
   constructor(
     private readonly win: Window = window,
@@ -85,11 +94,13 @@ export class FloatPaneController {
       this.syncAutoScroll();
     });
     this.spaWatcher.start();
+    this.doc.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.syncAutoPiP();
     this.syncAutoScroll();
   }
 
   destroy(): void {
+    this.doc.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.picker.cancel();
     this.docPiP.close();
     void this.videoPiP.close();
@@ -402,6 +413,7 @@ export class FloatPaneController {
   }
 
   async closePiP(): Promise<void> {
+    this.openedByAutoPiP = false;
     if (this.docPiP.isActive()) {
       this.docPiP.close();
     }
@@ -438,6 +450,7 @@ export class FloatPaneController {
           settings: this.settings,
           sizeKey: `${session.adapterId}:${session.presentation}`,
           onClose: () => {
+            this.openedByAutoPiP = false;
             this.setState({ active: false, mode: 'none' });
           },
           onSwitchToVideoPiP: () => {
@@ -488,6 +501,7 @@ export class FloatPaneController {
   ): Promise<ActionResult> {
     try {
       const opened = await this.videoPiP.open(video, session, this.settings.seekSeconds, () => {
+        this.openedByAutoPiP = false;
         this.setState({ active: false, mode: 'none' });
       });
       if (opened) {
@@ -528,7 +542,10 @@ export class FloatPaneController {
       const adapter = this.getActiveAdapter();
       const eligible = adapter.canAutoPiP ? adapter.canAutoPiP(this.doc, new URL(this.win.location.href)) : true;
       if (!eligible) return;
-      await this.togglePiP();
+      const res = await this.togglePiP();
+      if (res.ok) {
+        this.openedByAutoPiP = true;
+      }
     });
   }
 
