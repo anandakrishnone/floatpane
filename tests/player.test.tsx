@@ -250,11 +250,112 @@ describe('Local Media Player (VLC mode)', () => {
 
       unmount();
     } finally {
+      window.localStorage.clear();
       if (origMediaSession) {
         Object.defineProperty(navigator, 'mediaSession', origMediaSession);
       } else {
         delete (navigator as unknown as { mediaSession?: unknown }).mediaSession;
       }
+      pauseSpy.mockRestore();
+      playSpy.mockRestore();
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it('remembers chosen audio track and subtitle decision (track or Off) when reopening a file', async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:local-remember');
+    URL.revokeObjectURL = vi.fn();
+    window.localStorage.clear();
+
+    const makeVideoFile = () =>
+      new File(['remember-track-bytes'], 'AnimeS01E02.mp4', { type: 'video/mp4' });
+
+    const attachNativeTracks = (videoEl: HTMLVideoElement) => {
+      const audioTracks = [
+        { label: 'English', language: 'en', enabled: true },
+        { label: 'Japanese', language: 'ja', enabled: false },
+      ];
+      const textTracks = [
+        { kind: 'subtitles', label: 'English', language: 'en', mode: 'showing' },
+        { kind: 'subtitles', label: 'Hindi', language: 'hi', mode: 'disabled' },
+      ];
+      Object.defineProperty(videoEl, 'audioTracks', { value: audioTracks, configurable: true });
+      Object.defineProperty(videoEl, 'textTracks', { value: textTracks, configurable: true });
+      return { audioTracks, textTracks };
+    };
+
+    try {
+      // Session 1: User opens file, chooses Japanese audio and Hindi subtitles
+      const first = render(<PlayerApp />);
+      const input1 = first.container.querySelectorAll('input[type="file"]')[0] as HTMLInputElement;
+      Object.defineProperty(input1, 'files', { value: [makeVideoFile()], configurable: true });
+      fireEvent.change(input1);
+
+      await waitFor(() => {
+        expect(screen.getByText('AnimeS01E02.mp4')).toBeInTheDocument();
+      });
+
+      const vid1 = first.container.querySelector('video') as HTMLVideoElement;
+      const tracks1 = attachNativeTracks(vid1);
+      fireEvent.loadedMetadata(vid1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Audio tracks' }));
+      fireEvent.click(screen.getByText('Japanese'));
+      expect(tracks1.audioTracks[1]!.enabled).toBe(true);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Subtitle tracks' }));
+      fireEvent.click(screen.getByText('Hindi'));
+      expect(tracks1.textTracks[1]!.mode).toBe('showing');
+      first.unmount();
+
+      // Session 2: User re-opens same file -> automatically restores Japanese audio & Hindi subtitle
+      const second = render(<PlayerApp />);
+      const input2 = second.container.querySelectorAll('input[type="file"]')[0] as HTMLInputElement;
+      Object.defineProperty(input2, 'files', { value: [makeVideoFile()], configurable: true });
+      fireEvent.change(input2);
+
+      await waitFor(() => {
+        expect(screen.getByText('AnimeS01E02.mp4')).toBeInTheDocument();
+      });
+
+      const vid2 = second.container.querySelector('video') as HTMLVideoElement;
+      const tracks2 = attachNativeTracks(vid2);
+      fireEvent.loadedMetadata(vid2);
+
+      expect(tracks2.audioTracks[0]!.enabled).toBe(false);
+      expect(tracks2.audioTracks[1]!.enabled).toBe(true);
+      expect(tracks2.textTracks[0]!.mode).toBe('disabled');
+      expect(tracks2.textTracks[1]!.mode).toBe('showing');
+
+      // Now user explicitly chooses Subtitles Off -> Session 3 must stay Off (not revert to default)
+      fireEvent.click(screen.getByRole('button', { name: 'Subtitle tracks' }));
+      fireEvent.click(screen.getByText('Off'));
+      second.unmount();
+
+      const third = render(<PlayerApp />);
+      const input3 = third.container.querySelectorAll('input[type="file"]')[0] as HTMLInputElement;
+      Object.defineProperty(input3, 'files', { value: [makeVideoFile()], configurable: true });
+      fireEvent.change(input3);
+
+      await waitFor(() => {
+        expect(screen.getByText('AnimeS01E02.mp4')).toBeInTheDocument();
+      });
+
+      const vid3 = third.container.querySelector('video') as HTMLVideoElement;
+      const tracks3 = attachNativeTracks(vid3);
+      fireEvent.loadedMetadata(vid3);
+
+      expect(tracks3.audioTracks[1]!.enabled).toBe(true);
+      expect(tracks3.textTracks[0]!.mode).toBe('disabled');
+      expect(tracks3.textTracks[1]!.mode).toBe('disabled');
+      third.unmount();
+    } finally {
+      window.localStorage.clear();
       pauseSpy.mockRestore();
       playSpy.mockRestore();
       URL.createObjectURL = origCreate;
