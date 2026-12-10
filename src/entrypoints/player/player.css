@@ -207,9 +207,16 @@ button {
   flex: 1;
   min-height: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 24px;
   padding: 16px 26px;
+}
+
+.fp-empty-center.has-recent {
+  justify-content: center;
+  padding: 8px 26px 18px;
 }
 
 .fp-aperture {
@@ -224,7 +231,190 @@ button {
   gap: 12px;
   background: transparent;
   border-radius: 6px;
+  flex-shrink: 0;
   transition: background 200ms var(--ease-out);
+}
+
+.fp-aperture.compact {
+  width: min(620px, calc(100vw - 64px));
+  aspect-ratio: auto;
+  height: 152px;
+  gap: 8px;
+}
+
+.fp-aperture.compact .fp-aperture-play {
+  width: 40px;
+  height: 40px;
+  margin-bottom: 2px;
+}
+
+.fp-aperture.compact .fp-aperture-title {
+  font-size: 14.5px;
+}
+
+/* VLC-style Recent Media Shelf (Empty State) */
+.fp-recent-panel {
+  width: min(620px, calc(100vw - 64px));
+  max-height: min(320px, 42vh);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  animation: fp-fade-in 240ms var(--ease-out);
+}
+
+.fp-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px 9px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.fp-recent-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fp-recent-count {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.fp-recent-clear {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 2px 6px;
+  border-radius: 5px;
+  transition: color 140ms var(--ease-out), background 140ms var(--ease-out);
+}
+
+.fp-recent-clear:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.fp-recent-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fp-recent-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 150ms var(--ease-out), transform 180ms var(--ease-spring);
+}
+
+.fp-recent-row:hover {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.fp-recent-row:active {
+  transform: scale(0.992);
+}
+
+.fp-recent-row:focus-visible {
+  outline: 1.5px solid rgba(255, 255, 255, 0.5);
+  outline-offset: -1px;
+}
+
+.fp-recent-thumb {
+  position: relative;
+  width: 72px;
+  height: 41px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #141418;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.56);
+  flex-shrink: 0;
+}
+
+.fp-recent-thumb-sm {
+  width: 56px;
+  height: 32px;
+  border-radius: 5px;
+}
+
+.fp-recent-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fp-recent-prog {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.fp-recent-prog > span {
+  display: block;
+  height: 100%;
+  background: #f4f4f5;
+}
+
+.fp-recent-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fp-recent-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.01em;
+}
+
+.fp-recent-meta {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fp-recent-del {
+  opacity: 0;
+  transition: opacity 140ms var(--ease-out), background 140ms var(--ease-out),
+    color 140ms var(--ease-out);
+}
+
+.fp-recent-row:hover .fp-recent-del,
+.fp-recent-row:focus-within .fp-recent-del,
+.fp-drawer-recent:hover .fp-recent-del,
+.fp-drawer-recent:focus-within .fp-recent-del {
+  opacity: 1;
 }
 
 .fp-aperture:hover {
@@ -1122,23 +1312,53 @@ button {
   color: var(--muted);
 }
 
-/* Playlist Sidebar */
+/* Playlist & Recent Library Sidebar */
 .fp-playlist {
-  width: 288px;
+  width: 304px;
   height: 100%;
   background: #0f0f12;
   border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  animation: fp-drawer-in 210ms var(--ease-out);
 }
 
 .fp-playlist-head {
-  padding: 14px 14px 12px;
+  padding: 12px 12px 11px;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+}
+
+.fp-drawer-tabs {
+  flex: 1;
+  min-width: 0;
+}
+
+.fp-drawer-recent {
+  padding: 7px 8px;
+  gap: 9px;
+}
+
+.fp-drawer-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@keyframes fp-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 .fp-playlist-head strong {
