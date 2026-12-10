@@ -179,6 +179,8 @@ describe('VideoPiPEngine live DVR seek support', () => {
 
     expect(typeof handlers.get('nexttrack')).toBe('function');
     expect(typeof handlers.get('previoustrack')).toBe('function');
+    expect(handlers.get('seekbackward')).toBeNull();
+    expect(handlers.get('seekforward')).toBeNull();
 
     // Simulate YouTube Shorts wiping nexttrack/previoustrack on play -> engine restores them
     handlers.set('nexttrack', null);
@@ -186,6 +188,8 @@ describe('VideoPiPEngine live DVR seek support', () => {
     v1.dispatchEvent(new Event('play'));
     expect(typeof handlers.get('nexttrack')).toBe('function');
     expect(typeof handlers.get('previoustrack')).toBe('function');
+    expect(handlers.get('seekbackward')).toBeNull();
+    expect(handlers.get('seekforward')).toBeNull();
 
     // Simulate Instagram Reels swapping to v2 while v1 fires leavepictureinpicture
     swapHolder.fn?.(v2);
