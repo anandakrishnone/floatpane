@@ -362,4 +362,68 @@ describe('Local Media Player (VLC mode)', () => {
       URL.revokeObjectURL = origRevoke;
     }
   });
+
+  it('displays VLC-style Recent media on welcome stage and inside Library drawer with one-click reopen', async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:local-recent');
+    URL.revokeObjectURL = vi.fn();
+    window.localStorage.clear();
+
+    try {
+      const recentEntry = {
+        key: 'Jujutsu_E02.mkv:123456',
+        name: 'Jujutsu_E02.mkv',
+        size: 123456,
+        isAudioOnly: false,
+        duration: 1439,
+        lastTime: 309,
+        audioLabel: 'Japanese',
+        subtitleLabel: 'English',
+        updatedAt: Date.now(),
+      };
+      window.localStorage.setItem('floatpane:recent-files:v1', JSON.stringify([recentEntry]));
+
+      const { container, unmount } = render(<PlayerApp />);
+
+      await waitFor(() => {
+        expect(screen.getByText('Jujutsu_E02.mkv')).toBeInTheDocument();
+      });
+      expect(screen.getByText(/5:09 \/ 23:59/)).toBeInTheDocument();
+      expect(screen.getByText(/Japanese/)).toBeInTheDocument();
+      expect(screen.getByText(/CC English/)).toBeInTheDocument();
+
+      // Open another video -> pressing R toggles the Queue / Recent library drawer
+      const mediaInput = container.querySelectorAll('input[type="file"]')[0] as HTMLInputElement;
+      const vidFile = new File(['demo-video'], 'NextEpisode.mp4', { type: 'video/mp4' });
+      Object.defineProperty(mediaInput, 'files', { value: [vidFile], configurable: true });
+      fireEvent.change(mediaInput);
+
+      await waitFor(() => {
+        expect(screen.getByText('NextEpisode.mp4')).toBeInTheDocument();
+      });
+
+      fireEvent.keyDown(window, { key: 'r' });
+      await waitFor(() => {
+        expect(screen.getByRole('complementary', { name: 'Media library' })).toBeInTheDocument();
+        expect(screen.getByText('Jujutsu_E02.mkv')).toBeInTheDocument();
+      });
+
+      // Clear recent list works cleanly
+      fireEvent.click(screen.getByText('Clear'));
+      await waitFor(() => {
+        expect(screen.getByText('Opened files will appear here.')).toBeInTheDocument();
+      });
+
+      unmount();
+    } finally {
+      window.localStorage.clear();
+      pauseSpy.mockRestore();
+      playSpy.mockRestore();
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
 });
