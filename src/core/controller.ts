@@ -30,7 +30,7 @@ import { DocumentPiPEngine } from './document-pip';
 import { ElementPicker } from './element-picker';
 import { ShortsOverlayPill } from './shorts-overlay';
 import { SpaWatcher } from './spa-watcher';
-import { findAllVideos, findBestVideo } from './video-finder';
+import { findBestVideo, findPlayableVideos } from './video-finder';
 import { VideoPiPEngine } from './video-pip';
 
 export interface FloatPaneControllerHooks {
@@ -141,7 +141,7 @@ export class FloatPaneController {
     const siteConfig = resolveSiteConfig(this.settings, hostname);
     const adapter = this.getActiveAdapter();
     const capabilities = detectCapabilities(this.win);
-    const videos = findAllVideos(this.doc);
+    const videos = findPlayableVideos(this.doc, this.win);
     const iframeVideoCount = (await this.hooks.getIframeVideoCount?.()) ?? 0;
 
     const rawPresets = adapter.getPresets?.(this.doc, url) ?? [];
@@ -328,7 +328,7 @@ export class FloatPaneController {
     else if (adapter.id === 'meetings') ctaLabel = 'Float Call';
     else if (adapter.id === 'music') ctaLabel = 'Mini-Player';
     else if (adapter.id === 'productivity') ctaLabel = 'Float Panel';
-    else if (totalVideos === 0) ctaLabel = 'Float Page';
+    else if (totalVideos === 0) ctaLabel = 'No Video';
 
     return {
       title: cleanTitle || url.hostname,
@@ -526,6 +526,12 @@ export class FloatPaneController {
     video: HTMLVideoElement,
     session: AdapterSession,
   ): Promise<ActionResult> {
+    if (video.readyState < 1 && !video.srcObject) {
+      return {
+        ok: false,
+        error: 'Video has not loaded yet. Start playing it first, then try again.',
+      };
+    }
     try {
       const opened = await this.videoPiP.open(video, session, this.settings.seekSeconds, () => {
         this.openedByAutoPiP = false;
@@ -543,7 +549,10 @@ export class FloatPaneController {
       }
       return { ok: false, error: 'Browser refused native Picture-in-Picture for this video.' };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Native Video PiP failed.';
+      const raw = err instanceof Error ? err.message : 'Native Video PiP failed.';
+      const msg = /metadata for the video element are not loaded/i.test(raw)
+        ? 'Video has not loaded yet. Start playing it first, then try again.'
+        : raw;
       return { ok: false, error: msg };
     }
   }
