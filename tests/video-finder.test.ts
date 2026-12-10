@@ -100,4 +100,23 @@ describe('video-finder', () => {
     expect(video.hasAttribute('disablepictureinpicture')).toBe(false);
     expect(video.disablePictureInPicture).toBe(false);
   });
+
+  it('ignores unloaded (readyState 0) and hidden SPA ghost videos', () => {
+    const unloaded = makeVideo({
+      paused: true,
+      readyState: 0,
+      src: 'blob:https://www.youtube.com/stale',
+    });
+    const hiddenWrap = document.createElement('div');
+    hiddenWrap.setAttribute('hidden', '');
+    const hiddenLoaded = makeVideo({
+      paused: true,
+      readyState: 4,
+      src: 'https://example.com/cached.mp4',
+    });
+    hiddenWrap.appendChild(hiddenLoaded);
+    document.body.append(unloaded, hiddenWrap);
+
+    expect(findBestVideo(document, window)).toBeNull();
+  });
 });
