@@ -14,12 +14,19 @@ export interface ShortsOverlayCallbacks {
   onToggleAutoScroll: (next: boolean) => void | Promise<void>;
 }
 
+interface PillPosition {
+  top: number | null;
+  right: number | null;
+  bottom: number | null;
+  left: number | null;
+}
+
 const OVERLAY_STYLES = `
 :host {
   all: initial;
   position: fixed;
-  top: 72px;
-  right: 20px;
+  top: 10px;
+  right: 240px;
   z-index: 2147483640;
   pointer-events: none;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
@@ -62,6 +69,7 @@ const OVERLAY_STYLES = `
   -webkit-backdrop-filter: blur(16px);
   color: #f4f4f5;
   user-select: none;
+  touch-action: none;
   animation: fp-shorts-pill-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
   transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -69,9 +77,14 @@ const OVERLAY_STYLES = `
 }
 
 .fp-shorts-pill:hover {
-  background: rgba(14, 15, 19, 0.94);
+  background: rgba(14, 15, 19, 0.95);
   border-color: rgba(255, 255, 255, 0.22);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34), 0 1px 3px rgba(0, 0, 0, 0.24);
+}
+
+.fp-shorts-pill[data-dragging="true"] {
+  cursor: grabbing;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
 }
 
 .fp-pill-pip {
@@ -263,14 +276,20 @@ function createFloatPaneMark(doc: Document): SVGSVGElement {
 
 /**
  * Common on-page floating control injected automatically when YouTube Shorts or
- * Instagram Reels is detected. Provides one-click Portrait PiP and an animated
- * Auto-Scroll toggle switch that works both on-page and inside PiP.
+ * Instagram Reels is detected. Docks inside YouTube's top masthead beside + Create
+ * (never blocking the Comments close button) and in Instagram's open top-right corner,
+ * with smooth drag-to-reposition support.
  */
 export class ShortsOverlayPill {
   private host: HTMLDivElement | null = null;
+  private pillEl: HTMLDivElement | null = null;
   private pipBtn: HTMLButtonElement | null = null;
   private pipLabelEl: HTMLSpanElement | null = null;
   private autoBtn: HTMLButtonElement | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private settleTimer: number | null = null;
+  private customPos: { left: number; top: number } | null = null;
+  private suppressNextClick = false;
   private state: ShortsOverlayState = {
     platform: null,
     enabled: false,
@@ -283,9 +302,14 @@ export class ShortsOverlayPill {
     this.host.dataset.hidden = this.doc.fullscreenElement ? 'true' : 'false';
   };
 
+  private readonly onWindowResize = () => {
+    this.syncPosition();
+  };
+
   constructor(
     private readonly doc: Document,
     private readonly callbacks: ShortsOverlayCallbacks,
+    private readonly win: Window = doc.defaultView ?? window,
   ) {}
 
   isMounted(): boolean {
@@ -297,11 +321,16 @@ export class ShortsOverlayPill {
   }
 
   update(next: ShortsOverlayState): void {
+    const platformChanged = this.state.platform !== next.platform;
     this.state = { ...next };
 
     if (!next.platform || !next.enabled) {
       this.unmount();
       return;
+    }
+
+    if (platformChanged) {
+      this.customPos = null;
     }
 
     if (!this.isMounted()) {
@@ -330,15 +359,189 @@ export class ShortsOverlayPill {
       ? `Auto-Scroll ON (click to pause automatic ${clipNoun} scrolling)`
       : `Auto-Scroll OFF (automatically scroll to next ${clipNoun} when finished)`;
     this.autoBtn.setAttribute('aria-label', this.autoBtn.title);
+
+    this.syncPosition();
+  }
+
+  syncPosition(): void {
+    if (!this.host) return;
+    if (this.customPos) {
+      const clamped = this.clampToViewport(this.customPos.left, this.customPos.top);
+      this.customPos = clamped;
+      this.applyHostPosition({ top: clamped.top, left: clamped.left, right: null, bottom: null });
+      return;
+    }
+    this.applyHostPosition(this.computeAutoPosition());
   }
 
   unmount(): void {
     this.doc.removeEventListener('fullscreenchange', this.onFullscreenChange);
+    this.win.removeEventListener('resize', this.onWindowResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    if (this.settleTimer !== null) {
+      this.win.clearTimeout(this.settleTimer);
+      this.settleTimer = null;
+    }
     this.host?.remove();
     this.host = null;
+    this.pillEl = null;
     this.pipBtn = null;
     this.pipLabelEl = null;
     this.autoBtn = null;
+    this.customPos = null;
+  }
+
+  private clampToViewport(left: number, top: number): { left: number; top: number } {
+    const vw = this.win.innerWidth || 1280;
+    const vh = this.win.innerHeight || 800;
+    const rect = this.pillEl?.getBoundingClientRect();
+    const pillW = Math.max(120, Math.round(rect?.width || 156));
+    const pillH = Math.max(32, Math.round(rect?.height || 36));
+    return {
+      left: Math.max(8, Math.min(vw - pillW - 8, Math.round(left))),
+      top: Math.max(8, Math.min(vh - pillH - 8, Math.round(top))),
+    };
+  }
+
+  private computeAutoPosition(): PillPosition {
+    if (this.state.platform === 'youtube-shorts') {
+      const masthead = this.doc.querySelector<HTMLElement>('ytd-masthead, #masthead-container');
+      const endEl = this.doc.querySelector<HTMLElement>('ytd-masthead #end, #masthead #end');
+      const centerEl = this.doc.querySelector<HTMLElement>('ytd-masthead #center, #masthead #center');
+      const vw = this.win.innerWidth || 1280;
+      const rect = this.pillEl?.getBoundingClientRect();
+      const pillW = Math.max(140, Math.round(rect?.width || 156));
+      const pillH = Math.max(32, Math.round(rect?.height || 36));
+
+      if (masthead && endEl) {
+        const mRect = masthead.getBoundingClientRect();
+        const endRect = endEl.getBoundingClientRect();
+        const centerRect = centerEl?.getBoundingClientRect();
+        if (mRect.height >= 40 && endRect.width > 0 && endRect.left > 0) {
+          const gapRight = Math.max(16, Math.round(vw - endRect.left + 12));
+          const pillLeft = vw - gapRight - pillW;
+          const minLeft = centerRect && centerRect.width > 0 ? centerRect.right + 8 : 220;
+          if (pillLeft >= minLeft) {
+            const top = Math.max(4, Math.round(mRect.top + (mRect.height - pillH) / 2));
+            return { top, right: gapRight, bottom: null, left: null };
+          }
+          // Narrow viewport: masthead gap is tight; sit cleanly at bottom-left clear of Comments & arrows
+          return { top: null, right: null, bottom: 16, left: 16 };
+        }
+      }
+      // Safe masthead fallback before #end finishes hydrating
+      return { top: 10, right: 240, bottom: null, left: null };
+    }
+
+    // Instagram Reels: top-right corner stays completely clear of Reels, Comments, arrows, and Messages pill
+    return { top: 18, right: 20, bottom: null, left: null };
+  }
+
+  private applyHostPosition(pos: PillPosition): void {
+    if (!this.host) return;
+    this.host.style.top = pos.top !== null ? `${pos.top}px` : 'auto';
+    this.host.style.right = pos.right !== null ? `${pos.right}px` : 'auto';
+    this.host.style.bottom = pos.bottom !== null ? `${pos.bottom}px` : 'auto';
+    this.host.style.left = pos.left !== null ? `${pos.left}px` : 'auto';
+  }
+
+  private attachDragHandlers(pill: HTMLDivElement): void {
+    let pointerId: number | null = null;
+    let startX = 0;
+    let startY = 0;
+    let originLeft = 0;
+    let originTop = 0;
+    let dragged = false;
+
+    const onPointerMove = (ev: PointerEvent) => {
+      if (pointerId === null || ev.pointerId !== pointerId) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!dragged && Math.hypot(dx, dy) < 6) return;
+
+      if (!dragged) {
+        dragged = true;
+        pill.dataset.dragging = 'true';
+        try {
+          pill.setPointerCapture(ev.pointerId);
+        } catch {
+          // Ignore pointer capture error in synthetic environments
+        }
+      }
+
+      const clamped = this.clampToViewport(originLeft + dx, originTop + dy);
+      this.customPos = clamped;
+      this.applyHostPosition({ top: clamped.top, left: clamped.left, right: null, bottom: null });
+    };
+
+    const finishDrag = (ev: PointerEvent) => {
+      if (pointerId === null || ev.pointerId !== pointerId) return;
+      pointerId = null;
+      this.win.removeEventListener('pointermove', onPointerMove);
+      this.win.removeEventListener('pointerup', finishDrag);
+      this.win.removeEventListener('pointercancel', finishDrag);
+      pill.dataset.dragging = 'false';
+
+      if (dragged) {
+        this.suppressNextClick = true;
+        this.win.setTimeout(() => {
+          this.suppressNextClick = false;
+        }, 0);
+        try {
+          pill.releasePointerCapture(ev.pointerId);
+        } catch {
+          // Ignore
+        }
+      }
+      dragged = false;
+    };
+
+    pill.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation();
+      if (ev.button !== 0) return;
+      const rect = pill.getBoundingClientRect();
+      pointerId = ev.pointerId;
+      startX = ev.clientX;
+      startY = ev.clientY;
+      originLeft = rect.left;
+      originTop = rect.top;
+      dragged = false;
+      this.win.addEventListener('pointermove', onPointerMove);
+      this.win.addEventListener('pointerup', finishDrag);
+      this.win.addEventListener('pointercancel', finishDrag);
+    });
+  }
+
+  private observeYouTubeMasthead(allowRetry = true): void {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    if (this.state.platform !== 'youtube-shorts') return;
+
+    const RO = (this.win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+    if (typeof RO === 'function') {
+      const endEl = this.doc.querySelector<HTMLElement>('ytd-masthead #end, #masthead #end');
+      const centerEl = this.doc.querySelector<HTMLElement>('ytd-masthead #center, #masthead #center');
+      if (endEl || centerEl) {
+        this.resizeObserver = new RO(() => this.syncPosition());
+        if (endEl) this.resizeObserver.observe(endEl);
+        if (centerEl) this.resizeObserver.observe(centerEl);
+      }
+    }
+
+    if (this.settleTimer !== null) {
+      this.win.clearTimeout(this.settleTimer);
+      this.settleTimer = null;
+    }
+    if (allowRetry) {
+      this.settleTimer = this.win.setTimeout(() => {
+        this.settleTimer = null;
+        if (!this.resizeObserver) {
+          this.observeYouTubeMasthead(false);
+        }
+        this.syncPosition();
+      }, 450);
+    }
   }
 
   private mount(platform: ShortsPlatform): void {
@@ -362,9 +565,9 @@ export class ShortsOverlayPill {
 
     // Prevent host page click/pointer listeners from capturing pill interactions
     const stopProp = (ev: Event) => ev.stopPropagation();
-    pill.addEventListener('pointerdown', stopProp);
     pill.addEventListener('mousedown', stopProp);
     pill.addEventListener('click', stopProp);
+    this.attachDragHandlers(pill);
 
     const pipBtn = this.doc.createElement('button');
     pipBtn.type = 'button';
@@ -376,6 +579,7 @@ export class ShortsOverlayPill {
     pipBtn.addEventListener('click', (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
+      if (this.suppressNextClick) return;
       if (ev.detail > 0) pipBtn.blur();
       void this.callbacks.onTogglePiP();
     });
@@ -406,6 +610,7 @@ export class ShortsOverlayPill {
     autoBtn.addEventListener('click', (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
+      if (this.suppressNextClick) return;
       if (ev.detail > 0) autoBtn.blur();
       const next = !this.state.autoScroll;
       // Optimistically animate the spring switch immediately on click
@@ -420,10 +625,15 @@ export class ShortsOverlayPill {
     mountTarget?.appendChild(host);
 
     this.doc.addEventListener('fullscreenchange', this.onFullscreenChange);
+    this.win.addEventListener('resize', this.onWindowResize);
 
     this.host = host;
+    this.pillEl = pill;
     this.pipBtn = pipBtn;
     this.pipLabelEl = pipLabel;
     this.autoBtn = autoBtn;
+
+    this.syncPosition();
+    this.observeYouTubeMasthead();
   }
 }
