@@ -1,4 +1,4 @@
-import { findAllVideos, findBestVideo } from '../core/video-finder';
+import { findBestVideo, findPlayableVideos } from '../core/video-finder';
 import { VideoPiPEngine } from '../core/video-pip';
 import { sendRuntimeMessage } from '../shared/messaging';
 import type { RuntimeMessage } from '../types/messages';
@@ -16,7 +16,7 @@ export default defineContentScript({
     let lastReportSignature = '';
 
     const reportVideos = () => {
-      const videos = findAllVideos(document);
+      const videos = findPlayableVideos(document, window);
       const best = findBestVideo(document, window);
       const count = videos.length;
       const playing = Boolean(best?.playing);
