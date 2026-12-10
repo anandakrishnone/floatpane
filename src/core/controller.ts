@@ -82,15 +82,19 @@ export class FloatPaneController {
         findActiveShortVideo(doc, win, detectShortsPlatform(new URL(win.location.href))),
       () => detectShortsPlatform(new URL(win.location.href)),
     );
-    this.shortsOverlay = new ShortsOverlayPill(doc, {
-      onTogglePiP: () => {
-        void this.togglePiP();
+    this.shortsOverlay = new ShortsOverlayPill(
+      doc,
+      {
+        onTogglePiP: () => {
+          void this.togglePiP();
+        },
+        onToggleAutoScroll: (next) => {
+          const hostname = new URL(this.win.location.href).hostname;
+          void this.updateOverride(hostname, { autoScroll: next });
+        },
       },
-      onToggleAutoScroll: (next) => {
-        const hostname = new URL(this.win.location.href).hostname;
-        void this.updateOverride(hostname, { autoScroll: next });
-      },
-    });
+      win,
+    );
     this.spaWatcher = new SpaWatcher(win, doc, () => {
       this.syncAutoPiP();
       this.syncAutoScroll();
