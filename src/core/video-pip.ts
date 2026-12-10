@@ -297,15 +297,21 @@ export class VideoPiPEngine {
       video.currentTime = Math.max(0, Math.min(max, video.currentTime + delta));
     };
 
-    tryBind('seekbackward', (details) => {
-      const offset = details.seekOffset ?? seekSeconds;
-      seekRelative(-offset);
-    });
+    if (session?.adapterId === 'shorts') {
+      // Keep portrait Frameless Video PiP clean with Prev / Play-Pause / Next instead of crowded -10s/+10s
+      tryBind('seekbackward', null);
+      tryBind('seekforward', null);
+    } else {
+      tryBind('seekbackward', (details) => {
+        const offset = details.seekOffset ?? seekSeconds;
+        seekRelative(-offset);
+      });
 
-    tryBind('seekforward', (details) => {
-      const offset = details.seekOffset ?? seekSeconds;
-      seekRelative(offset);
-    });
+      tryBind('seekforward', (details) => {
+        const offset = details.seekOffset ?? seekSeconds;
+        seekRelative(offset);
+      });
+    }
 
     if (includeSeekTo || getLiveDvrWindow(this.doc, video)) {
       tryBind('seekto', (details) => {
