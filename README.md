@@ -117,7 +117,7 @@ Open the built-in local player directly from the popup header (`Play` icon) to d
 - **Streaming Matroska (MKV) multi-audio:** Random-access EBML demuxer (`Blob.slice`) discovers all embedded audio and subtitle tracks in milliseconds even on multi-gigabyte files.
 - **In-browser Dolby Digital Plus (`E-AC-3` / `AC-3`):** Lazy-loaded WASM decoder plays 2.0, 5.1, and 7.1 Dolby tracks directly in Chrome, Edge, Brave, and Firefox alongside WebCodecs (`AAC`, `Opus`, `Vorbis`, `MP3`, `FLAC`) and `PCM`, plus synced external audio tracks.
 - **Embedded &amp; external subtitles:** Auto-extracts embedded MKV `SRT`/`ASS` tracks and supports external `.srt`, `.vtt`, and `.ass` files with `±0.5s` sync delay and live subtitle mirroring in **Frameless PiP**.
-- **0–200% volume boost &amp; clean HUD:** Web Audio soft-limited gain up to 200%, pointer-capture drag scrubbing, local auto-resume per file, speed/aspect/loop controls, frame-step (`,`/`.`), PNG snapshot (`S`), and Frameless Picture-in-Picture (`P`).
+- **0–200% volume boost &amp; clean HUD:** Web Audio soft-limited gain up to 200%, pointer-capture drag scrubbing, local auto-resume plus remembered audio and subtitle track decisions for the last 10 files, speed/aspect/loop controls, frame-step (`,`/`.`), PNG snapshot (`S`), and Frameless Picture-in-Picture (`P`).
 
 ---
 
@@ -181,7 +181,7 @@ pnpm install        # Install dependencies and prepare WXT types
 pnpm dev            # Chrome / Chromium dev build with HMR
 pnpm dev:firefox    # Firefox dev build
 pnpm compile        # Strict TypeScript check (tsc --noEmit)
-pnpm test           # Run 15 Vitest unit & component suites (81 tests)
+pnpm test           # Run 16 Vitest unit & component suites (85 tests)
 pnpm build          # Production Chrome MV3 bundle (.output/chrome-mv3)
 pnpm build:firefox  # Production Firefox MV2 bundle (.output/firefox-mv2)
 pnpm zip            # Package Chrome Web Store submission ZIP
