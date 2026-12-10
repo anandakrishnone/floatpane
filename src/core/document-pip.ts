@@ -1277,8 +1277,8 @@ export class DocumentPiPEngine {
       rightGroup.appendChild(chatBtn);
     }
 
-    // 1-click Frameless / DRM-Safe Native Video PiP switch (omitted on Shorts/Reels)
-    if (video && onSwitchToVideoPiP && !isShorts) {
+    // 1-click Frameless / DRM-Safe Native Video PiP switch
+    if (video && onSwitchToVideoPiP) {
       const framelessBtn = pipDoc.createElement('button');
       framelessBtn.type = 'button';
       framelessBtn.className = 'fp-btn';
