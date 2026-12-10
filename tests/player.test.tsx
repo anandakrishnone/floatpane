@@ -426,4 +426,103 @@ describe('Local Media Player (VLC mode)', () => {
       URL.revokeObjectURL = origRevoke;
     }
   });
+
+  it('queues multiple media files, supports reordering without interrupting playback, Shift+N/P navigation, and Recent multi-select', async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    URL.createObjectURL = vi.fn().mockImplementation((f: File) => `blob:${f.name}`);
+    URL.revokeObjectURL = vi.fn();
+    window.localStorage.clear();
+
+    try {
+      // Seed 2 recent items to verify multi-select queue staging on Welcome screen
+      window.localStorage.setItem(
+        'floatpane:recent-files:v1',
+        JSON.stringify([
+          {
+            key: 'ClipA.mp4:100',
+            name: 'ClipA.mp4',
+            size: 100,
+            isAudioOnly: false,
+            duration: 120,
+            updatedAt: Date.now(),
+          },
+          {
+            key: 'ClipB.mp4:200',
+            name: 'ClipB.mp4',
+            size: 200,
+            isAudioOnly: false,
+            duration: 180,
+            updatedAt: Date.now() - 1000,
+          },
+        ]),
+      );
+
+      const { container, unmount } = render(<PlayerApp />);
+
+      await waitFor(() => {
+        expect(screen.getByText('ClipA.mp4')).toBeInTheDocument();
+      });
+
+      // Stage both Recent files into a numbered queue selection
+      fireEvent.click(screen.getByRole('button', { name: 'Add ClipB.mp4 to queue' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add ClipA.mp4 to queue' }));
+      expect(screen.getByText('2 files queued')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Play Queue' })).toBeInTheDocument();
+
+      // Open 3 local files at once via multi-file picker
+      const mediaInput = container.querySelectorAll('input[type="file"]')[0] as HTMLInputElement;
+      const f1 = new File(['111'], 'Ep01.mp4', { type: 'video/mp4' });
+      const f2 = new File(['222'], 'Ep02.mp4', { type: 'video/mp4' });
+      const f3 = new File(['333'], 'Ep03.mp4', { type: 'video/mp4' });
+      Object.defineProperty(mediaInput, 'files', { value: [f1, f2, f3], configurable: true });
+      fireEvent.change(mediaInput);
+
+      await waitFor(() => {
+        expect(screen.getByText('Ep01.mp4')).toBeInTheDocument();
+      });
+
+      // Adding another file appends to queue without interrupting Ep01.mp4
+      const f4 = new File(['444'], 'Ep04.mp4', { type: 'video/mp4' });
+      Object.defineProperty(mediaInput, 'files', { value: [f4], configurable: true });
+      fireEvent.change(mediaInput);
+
+      // Open Queue drawer
+      fireEvent.click(screen.getByRole('button', { name: 'Queue and recent files' }));
+      await waitFor(() => {
+        expect(screen.getByText('Queue (4)')).toBeInTheDocument();
+      });
+
+      // Reorder Ep01.mp4 down by 1 -> Ep01.mp4 remains the active playing file
+      fireEvent.click(screen.getByRole('button', { name: 'Move Ep01.mp4 down' }));
+      const titleEl = container.querySelector('.fp-file-title');
+      expect(titleEl?.textContent).toBe('Ep01.mp4');
+
+      // Shift+N advances to the next file in queue (Ep03.mp4 after reorder) and Shift+P goes back
+      fireEvent.keyDown(window, { key: 'N', shiftKey: true });
+      await waitFor(() => {
+        expect(container.querySelector('.fp-file-title')?.textContent).toBe('Ep03.mp4');
+      });
+      fireEvent.keyDown(window, { key: 'P', shiftKey: true });
+      await waitFor(() => {
+        expect(container.querySelector('.fp-file-title')?.textContent).toBe('Ep01.mp4');
+      });
+
+      // Clear others leaves only the active item in Queue (1)
+      fireEvent.click(screen.getByText('Clear others'));
+      await waitFor(() => {
+        expect(screen.getByText('Queue (1)')).toBeInTheDocument();
+      });
+
+      unmount();
+    } finally {
+      window.localStorage.clear();
+      pauseSpy.mockRestore();
+      playSpy.mockRestore();
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
 });
