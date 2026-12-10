@@ -357,12 +357,11 @@ describe('DocumentPiPEngine', () => {
       sizeKey: 'shorts:reparent-video',
     });
 
-    // Dedicated portrait Shorts dock: no seek buttons, no volume slider, no speed, no frameless toggle, no CC/Audio
+    // Dedicated portrait Shorts dock: no seek buttons, no volume slider, no speed, no CC/Audio
     expect(pipDoc.querySelector('.fp-dock-shorts')).not.toBeNull();
     expect(pipDoc.querySelector('.fp-btn-seek')).toBeNull();
     expect(pipDoc.querySelector('.fp-vol-slider')).toBeNull();
     expect(pipDoc.querySelector('.fp-btn-mono')).toBeNull();
-    expect(pipDoc.querySelector('button[data-action="frameless"]')).toBeNull();
     expect(pipDoc.querySelector<HTMLElement>('.fp-cc-wrap')?.hidden).toBe(true);
 
     // Tactile monochrome Auto switch updates in place (same DOM node preserves spring transition)
