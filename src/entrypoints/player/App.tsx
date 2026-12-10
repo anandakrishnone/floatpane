@@ -10,9 +10,20 @@ import {
 import { parseMkvMetadata, type MkvMetadata } from '../../shared/mkv-demuxer';
 import {
   matchSavedTrack,
+  mediaFileKey,
   readFileTrackPreference,
   saveFileTrackPreference,
 } from '../../shared/player-prefs';
+import {
+  clearRecentFiles,
+  loadRecentFiles,
+  loadRecentFilesSync,
+  removeRecentFile,
+  reopenRecentFileHandle,
+  upsertRecentFile,
+  type RecentFileRecord,
+  type StoredFileHandle,
+} from '../../shared/recent-files';
 import { getSettings, watchSettings } from '../../shared/storage';
 import {
   findActiveCueText,
@@ -63,6 +74,26 @@ interface ExtendedMediaElement extends HTMLVideoElement {
     language?: string;
     enabled: boolean;
   }>;
+}
+
+interface PickerWindow extends Window {
+  showOpenFilePicker?: (options?: {
+    multiple?: boolean;
+    excludeAcceptAllOption?: boolean;
+    types?: Array<{
+      description?: string;
+      accept: Record<string, string[]>;
+    }>;
+  }) => Promise<StoredFileHandle[]>;
+}
+
+interface DataTransferItemWithHandle extends DataTransferItem {
+  getAsFileSystemHandle?: () => Promise<StoredFileHandle | null>;
+}
+
+interface IngestEntry {
+  file: File;
+  handle?: StoredFileHandle;
 }
 
 function formatBytes(bytes: number): string {
@@ -159,6 +190,8 @@ export default function App() {
 
   const [hudVisible, setHudVisible] = useState<boolean>(true);
   const [playlistOpen, setPlaylistOpen] = useState<boolean>(false);
+  const [drawerTab, setDrawerTab] = useState<'queue' | 'recent'>('queue');
+  const [recentFiles, setRecentFiles] = useState<RecentFileRecord[]>(() => loadRecentFilesSync());
   const [openMenu, setOpenMenu] = useState<'none' | 'subs' | 'audio' | 'more'>('none');
   const [draggingFiles, setDraggingFiles] = useState<boolean>(false);
   const [scrubbing, setScrubbing] = useState<boolean>(false);
@@ -189,6 +222,7 @@ export default function App() {
   const burstTimer = useRef<number | null>(null);
   const scrubbingRef = useRef<boolean>(false);
   const lastResumeSaveRef = useRef<number>(0);
+  const thumbCapturedForRef = useRef<string | null>(null);
 
   // Keep refs synced for live PiP callbacks
   const subTracksRef = useRef<ParsedSubtitleTrack[]>(subTracks);
@@ -261,11 +295,12 @@ export default function App() {
     }, 2400);
   };
 
-  // Load saved FloatPane settings & initialize Frameless PiP + Auto-PiP engines
+  // Load saved FloatPane settings, recent files & initialize Frameless PiP + Auto-PiP engines
   useEffect(() => {
     videoPiPRef.current = new VideoPiPEngine(document);
     autoPiPRef.current = new AutoPiPManager();
     void getSettings().then(setSettings).catch(() => undefined);
+    void loadRecentFiles().then(setRecentFiles).catch(() => undefined);
     let unwatch: (() => void) | null = null;
     try {
       unwatch = watchSettings(setSettings);
@@ -694,6 +729,11 @@ export default function App() {
             label: matched?.displayLabel,
           },
         });
+        void upsertRecentFile({
+          name: activeItemRef.current.name,
+          size: activeItemRef.current.size,
+          subtitleLabel: matched?.displayLabel ?? 'Embedded',
+        }).then(setRecentFiles);
       }
       showOsd(`Subtitles: ${matched?.displayLabel ?? 'Embedded'}`);
       return;
@@ -703,6 +743,11 @@ export default function App() {
     if (persist && activeItemRef.current) {
       if (id === null) {
         saveFileTrackPreference(activeItemRef.current, { subtitle: null });
+        void upsertRecentFile({
+          name: activeItemRef.current.name,
+          size: activeItemRef.current.size,
+          subtitleLabel: 'Off',
+        }).then(setRecentFiles);
       } else if (id.startsWith('native-')) {
         const idx = Number(id.replace('native-', ''));
         const nativeTrack = Number.isFinite(idx) ? vid?.textTracks?.[idx] : undefined;
@@ -713,6 +758,11 @@ export default function App() {
             label: nativeTrack?.label || undefined,
           },
         });
+        void upsertRecentFile({
+          name: activeItemRef.current.name,
+          size: activeItemRef.current.size,
+          subtitleLabel: nativeTrack?.label || nativeTrack?.language || 'On',
+        }).then(setRecentFiles);
       } else if (matchedParsed) {
         saveFileTrackPreference(activeItemRef.current, {
           subtitle: {
@@ -720,6 +770,11 @@ export default function App() {
             label: matchedParsed.label,
           },
         });
+        void upsertRecentFile({
+          name: activeItemRef.current.name,
+          size: activeItemRef.current.size,
+          subtitleLabel: matchedParsed.label,
+        }).then(setRecentFiles);
       }
     }
     if (id === null) showOsd('Subtitles Off');
@@ -884,6 +939,11 @@ export default function App() {
               label: track.displayLabel,
             },
           });
+          void upsertRecentFile({
+            name: activeItemRef.current.name,
+            size: activeItemRef.current.size,
+            audioLabel: track.displayLabel,
+          }).then(setRecentFiles);
         }
         const defTrack = meta.audioTracks.find((t) => t.isDefault) ?? meta.audioTracks[0];
         const backend = classifyMkvAudioBackend(track.codecId);
@@ -971,6 +1031,11 @@ export default function App() {
             label: nativeLabel || chosen?.label,
           },
         });
+        void upsertRecentFile({
+          name: activeItemRef.current.name,
+          size: activeItemRef.current.size,
+          audioLabel: nativeLabel || chosen?.label,
+        }).then(setRecentFiles);
       }
       showOsd(`Audio: ${chosen?.label ?? 'Original (Embedded)'}`);
     }
@@ -1015,14 +1080,14 @@ export default function App() {
     selectAudioTrackById(first.id);
   };
 
-  const ingestFiles = async (fileList: FileList | File[]) => {
-    const files = Array.from(fileList);
-    if (files.length === 0) return;
+  const ingestEntries = async (entries: IngestEntry[], focusFirstNew = false) => {
+    if (entries.length === 0) return;
 
     const addedMedia: LocalMediaItem[] = [];
+    const addedMediaHandles = new Map<string, StoredFileHandle | undefined>();
     const addedSubs: ParsedSubtitleTrack[] = [];
 
-    for (const file of files) {
+    for (const { file, handle } of entries) {
       if (isSubtitleFilename(file.name)) {
         const text = await file.text();
         const parsed = parseSubtitleFile(file.name, text);
@@ -1030,14 +1095,16 @@ export default function App() {
           addedSubs.push(parsed);
         }
       } else if (isMediaFilename(file.name, file.type)) {
-        addedMedia.push({
+        const item: LocalMediaItem = {
           id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           name: file.name,
           url: URL.createObjectURL(file),
           file,
           size: file.size,
           isAudioOnly: isAudioFile(file),
-        });
+        };
+        addedMedia.push(item);
+        addedMediaHandles.set(item.id, handle);
       }
     }
 
@@ -1050,22 +1117,166 @@ export default function App() {
         saveFileTrackPreference(activeItemRef.current, {
           subtitle: { id: firstSub.id, label: firstSub.label },
         });
+        void upsertRecentFile({
+          name: activeItemRef.current.name,
+          size: activeItemRef.current.size,
+          subtitleLabel: firstSub.label,
+        }).then(setRecentFiles);
       }
       showOsd(`Loaded ${addedSubs.length === 1 ? firstSub.label : `${addedSubs.length} subtitle tracks`}`);
     }
 
     if (addedMedia.length > 0) {
       setErrorMsg(null);
+      const prevLen = playlistRef.current.length;
       setPlaylist((prev) => {
         const next = [...prev, ...addedMedia];
         if (prev.length === 0) {
           setActiveIndex(0);
+        } else if (focusFirstNew) {
+          setActiveIndex(prev.length);
         }
         return next;
       });
-      if (playlistRef.current.length + addedMedia.length > 1) {
+      if (focusFirstNew && prevLen > 0) {
+        setCurrentTime(0);
+      }
+      if (prevLen + addedMedia.length > 1 && !focusFirstNew) {
         showOsd(`Queued ${addedMedia.length} file${addedMedia.length === 1 ? '' : 's'}`);
       }
+
+      // Persist opened files (including FileSystemFileHandle when available) into Recent (max 10)
+      for (const item of addedMedia) {
+        const savedPref = readFileTrackPreference(item);
+        const savedResume = readResumeTime(item);
+        void upsertRecentFile({
+          name: item.name,
+          size: item.size,
+          isAudioOnly: item.isAudioOnly,
+          lastTime: savedResume > 0 ? savedResume : undefined,
+          audioLabel: savedPref?.audio?.label,
+          subtitleLabel:
+            savedPref && 'subtitle' in savedPref
+              ? savedPref.subtitle === null
+                ? 'Off'
+                : savedPref.subtitle?.label
+              : undefined,
+          handle: addedMediaHandles.get(item.id),
+        }).then(setRecentFiles);
+      }
+    }
+  };
+
+  const ingestFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    await ingestEntries(files.map((file) => ({ file })));
+  };
+
+  const openMediaPicker = async () => {
+    const pickerWin = window as PickerWindow;
+    if (typeof pickerWin.showOpenFilePicker === 'function') {
+      try {
+        const handles = await pickerWin.showOpenFilePicker({
+          multiple: true,
+          excludeAcceptAllOption: false,
+          types: [
+            {
+              description: 'Media & Subtitles',
+              accept: {
+                'video/*': ['.mkv', '.mp4', '.webm', '.mov', '.m4v', '.ogv'],
+                'audio/*': ['.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus'],
+                'text/plain': ['.srt', '.vtt', '.ass', '.ssa'],
+              },
+            },
+          ],
+        });
+        const entries: IngestEntry[] = [];
+        for (const handle of handles) {
+          try {
+            const file = await handle.getFile();
+            entries.push({ file, handle });
+          } catch {
+            // Skip unreadable entry
+          }
+        }
+        if (entries.length > 0) {
+          await ingestEntries(entries, Boolean(activeItemRef.current));
+        }
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        // Fall through to native <input type="file"> on security/picker errors
+      }
+    }
+    mediaInputRef.current?.click();
+  };
+
+  const openRecentRecord = async (record: RecentFileRecord) => {
+    // If already queued in the current session, jump straight to it
+    const existingIdx = playlistRef.current.findIndex((i) => mediaFileKey(i) === record.key);
+    if (existingIdx !== -1) {
+      playIndex(existingIdx);
+      setPlaylistOpen(false);
+      return;
+    }
+
+    const file = await reopenRecentFileHandle(record);
+    if (file) {
+      await ingestEntries([{ file, handle: record.handle }], true);
+      setPlaylistOpen(false);
+      return;
+    }
+
+    showOsd(`Locate "${record.name}" to reopen`);
+    void openMediaPicker();
+  };
+
+  const handleRemoveRecent = (key: string) => {
+    void removeRecentFile(key).then(setRecentFiles);
+  };
+
+  const handleClearRecent = () => {
+    void clearRecentFiles().then(() => {
+      setRecentFiles([]);
+      showOsd('Cleared recent history');
+    });
+  };
+
+  const captureThumbnailForRecent = (vid: HTMLVideoElement, item: LocalMediaItem) => {
+    if (item.isAudioOnly || thumbCapturedForRef.current === item.id) return;
+    if (vid.videoWidth < 32 || vid.videoHeight < 32 || vid.readyState < 2) return;
+    thumbCapturedForRef.current = item.id;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 192;
+      canvas.height = 108;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const srcRatio = vid.videoWidth / vid.videoHeight;
+      const dstRatio = canvas.width / canvas.height;
+      let sx = 0;
+      let sy = 0;
+      let sw = vid.videoWidth;
+      let sh = vid.videoHeight;
+      if (srcRatio > dstRatio) {
+        sw = vid.videoHeight * dstRatio;
+        sx = (vid.videoWidth - sw) / 2;
+      } else {
+        sh = vid.videoWidth / dstRatio;
+        sy = (vid.videoHeight - sh) / 2;
+      }
+      ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.68);
+      if (dataUrl && dataUrl.startsWith('data:image/jpeg') && dataUrl.length < 32_000) {
+        void upsertRecentFile({
+          name: item.name,
+          size: item.size,
+          thumbnail: dataUrl,
+          duration: Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : undefined,
+        }).then(setRecentFiles);
+      }
+    } catch {
+      // Ignore canvas taint/headless errors
     }
   };
 
@@ -1324,7 +1535,7 @@ export default function App() {
       const k = e.key.toLowerCase();
       if ((e.metaKey || e.ctrlKey) && k === 'o') {
         e.preventDefault();
-        mediaInputRef.current?.click();
+        void openMediaPicker();
         return;
       }
       if (!activeItem) return;
@@ -1401,11 +1612,16 @@ export default function App() {
           showOsd(`Aspect: ${FIT_LABELS[next]}`);
           return next;
         });
+      } else if (k === 'r') {
+        e.preventDefault();
+        setDrawerTab('recent');
+        setPlaylistOpen((v) => !v);
       } else if (k === 's') {
         e.preventDefault();
         captureSnapshot();
       } else if (e.key === 'Escape') {
         setOpenMenu('none');
+        setPlaylistOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1432,8 +1648,41 @@ export default function App() {
       e.preventDefault();
       depth = 0;
       setDraggingFiles(false);
-      if (e.dataTransfer?.files?.length) {
-        void ingestFiles(e.dataTransfer.files);
+      const dt = e.dataTransfer;
+      if (!dt) return;
+      const items = dt.items ? Array.from(dt.items) : [];
+      const hasHandleApi = items.some(
+        (it) => it.kind === 'file' && typeof (it as DataTransferItemWithHandle).getAsFileSystemHandle === 'function',
+      );
+      if (hasHandleApi) {
+        void (async () => {
+          const entries: IngestEntry[] = [];
+          for (const item of items) {
+            if (item.kind !== 'file') continue;
+            const handleFn = (item as DataTransferItemWithHandle).getAsFileSystemHandle;
+            if (typeof handleFn === 'function') {
+              try {
+                const handle = await handleFn.call(item);
+                if (handle && typeof handle.getFile === 'function') {
+                  const file = await handle.getFile();
+                  entries.push({ file, handle });
+                  continue;
+                }
+              } catch {
+                // Fall back to getAsFile below
+              }
+            }
+            const fallbackFile = item.getAsFile();
+            if (fallbackFile) entries.push({ file: fallbackFile });
+          }
+          if (entries.length > 0) {
+            await ingestEntries(entries);
+          }
+        })();
+        return;
+      }
+      if (dt.files?.length) {
+        void ingestFiles(dt.files);
       }
     };
     window.addEventListener('dragenter', onDragEnter);
@@ -1537,11 +1786,11 @@ export default function App() {
               </button>
             </header>
 
-            <div class="fp-empty-center">
+            <div class={`fp-empty-center ${recentFiles.length > 0 ? 'has-recent' : ''}`}>
               <button
                 type="button"
-                class={`fp-aperture ${draggingFiles ? 'dragging' : ''}`}
-                onClick={() => mediaInputRef.current?.click()}
+                class={`fp-aperture ${draggingFiles ? 'dragging' : ''} ${recentFiles.length > 0 ? 'compact' : ''}`}
+                onClick={() => void openMediaPicker()}
               >
                 <span class="fp-corner tl" aria-hidden="true" />
                 <span class="fp-corner tr" aria-hidden="true" />
@@ -1566,6 +1815,96 @@ export default function App() {
                   )}
                 </span>
               </button>
+
+              {recentFiles.length > 0 && (
+                <section class="fp-recent-panel" aria-label="Recent media">
+                  <div class="fp-recent-head">
+                    <span class="fp-recent-label">
+                      Recent <span class="fp-recent-count">{recentFiles.length}</span>
+                    </span>
+                    <button type="button" class="fp-recent-clear" onClick={handleClearRecent}>
+                      Clear
+                    </button>
+                  </div>
+                  <div class="fp-recent-list">
+                    {recentFiles.map((rec) => {
+                      const pct =
+                        rec.duration && rec.duration > 0 && rec.lastTime
+                          ? Math.max(2, Math.min(100, Math.round((rec.lastTime / rec.duration) * 100)))
+                          : 0;
+                      const metaParts: string[] = [];
+                      if (rec.duration && rec.duration > 0) {
+                        metaParts.push(
+                          rec.lastTime && rec.lastTime > 12
+                            ? `${formatTime(rec.lastTime)} / ${formatTime(rec.duration)}`
+                            : formatTime(rec.duration),
+                        );
+                      }
+                      if (rec.size) metaParts.push(formatBytes(rec.size));
+                      if (rec.audioLabel) metaParts.push(rec.audioLabel);
+                      if (rec.subtitleLabel) {
+                        metaParts.push(
+                          rec.subtitleLabel === 'Off' ? 'Subs Off' : `CC ${rec.subtitleLabel}`,
+                        );
+                      }
+                      return (
+                        <div
+                          key={rec.key}
+                          class="fp-recent-row"
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => void openRecentRecord(rec)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              void openRecentRecord(rec);
+                            }
+                          }}
+                        >
+                          <div class="fp-recent-thumb">
+                            {rec.thumbnail ? (
+                              <img src={rec.thumbnail} alt="" />
+                            ) : rec.isAudioOnly ? (
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                                <path d="M9 18V5l12-2v13" />
+                                <circle cx="6" cy="18" r="3" />
+                                <circle cx="18" cy="16" r="3" />
+                              </svg>
+                            ) : (
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14z" />
+                              </svg>
+                            )}
+                            {pct > 0 && (
+                              <span class="fp-recent-prog" aria-hidden="true">
+                                <span style={{ width: `${pct}%` }} />
+                              </span>
+                            )}
+                          </div>
+                          <div class="fp-recent-info">
+                            <div class="fp-recent-name" title={rec.name}>
+                              {rec.name}
+                            </div>
+                            <div class="fp-recent-meta">{metaParts.join(' · ') || 'Local media'}</div>
+                          </div>
+                          <button
+                            type="button"
+                            class="fp-remove-btn fp-recent-del"
+                            aria-label={`Remove ${rec.name} from recent`}
+                            title="Remove from recent"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRemoveRecent(rec.key);
+                            }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
             </div>
 
             <footer class="fp-empty-foot">
@@ -1712,15 +2051,37 @@ export default function App() {
                   setCurrentTime(saved);
                   showOsd(`Resumed at ${formatTime(saved)} · Press 0 to restart`);
                 }
+                if (dur > 0) {
+                  void upsertRecentFile({
+                    name: activeItem.name,
+                    size: activeItem.size,
+                    duration: dur,
+                    lastTime: saved > 12 ? saved : 0,
+                  }).then(setRecentFiles);
+                }
               }}
               onTimeUpdate={(e) => {
                 const vid = e.currentTarget as HTMLVideoElement;
                 setCurrentTime(vid.currentTime);
                 syncExternalAudio(false);
+                if (vid.currentTime >= 1.2) {
+                  captureThumbnailForRecent(vid, activeItem);
+                }
                 const now = Date.now();
                 if (now - lastResumeSaveRef.current > 4000) {
                   lastResumeSaveRef.current = now;
                   saveResumeTime(activeItem, vid.currentTime, vid.duration);
+                  if (Number.isFinite(vid.duration) && vid.duration > 0) {
+                    void upsertRecentFile({
+                      name: activeItem.name,
+                      size: activeItem.size,
+                      duration: vid.duration,
+                      lastTime:
+                        vid.currentTime < 12 || vid.duration - vid.currentTime < 15
+                          ? 0
+                          : Math.floor(vid.currentTime),
+                    }).then(setRecentFiles);
+                  }
                 }
               }}
               onPlay={() => {
@@ -1736,6 +2097,18 @@ export default function App() {
                 mkvEngineRef.current?.onVideoPause();
                 const vid = e.currentTarget as HTMLVideoElement;
                 saveResumeTime(activeItem, vid.currentTime, vid.duration);
+                captureThumbnailForRecent(vid, activeItem);
+                if (Number.isFinite(vid.duration) && vid.duration > 0) {
+                  void upsertRecentFile({
+                    name: activeItem.name,
+                    size: activeItem.size,
+                    duration: vid.duration,
+                    lastTime:
+                      vid.currentTime < 12 || vid.duration - vid.currentTime < 15
+                        ? 0
+                        : Math.floor(vid.currentTime),
+                  }).then(setRecentFiles);
+                }
                 setHudVisible(true);
               }}
               onWaiting={() => mkvEngineRef.current?.onVideoPause()}
@@ -1752,6 +2125,14 @@ export default function App() {
                 mkvEngineRef.current?.onVideoPause();
                 const vid = e.currentTarget as HTMLVideoElement;
                 saveResumeTime(activeItem, vid.duration, vid.duration);
+                if (Number.isFinite(vid.duration) && vid.duration > 0) {
+                  void upsertRecentFile({
+                    name: activeItem.name,
+                    size: activeItem.size,
+                    duration: vid.duration,
+                    lastTime: 0,
+                  }).then(setRecentFiles);
+                }
                 if (!loop && activeIndex + 1 < playlist.length) {
                   playIndex(activeIndex + 1);
                 }
@@ -1790,25 +2171,29 @@ export default function App() {
                   class="fp-icon-btn"
                   aria-label="Open media files"
                   title="Open files (⌘O)"
-                  onClick={() => mediaInputRef.current?.click()}
+                  onClick={() => void openMediaPicker()}
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <line x1="12" y1="5" x2="12" y2="19" />
                     <line x1="5" y1="12" x2="19" y2="12" />
                   </svg>
                 </button>
-                {playlist.length > 1 && (
+                {(playlist.length > 1 || recentFiles.length > 0) && (
                   <button
                     type="button"
                     class={`fp-icon-btn ${playlistOpen ? 'open' : ''}`}
-                    aria-label="Playlist"
-                    title={`Playlist (${playlist.length})`}
-                    onClick={() => setPlaylistOpen((v) => !v)}
+                    aria-label="Library and recent files"
+                    title="Recent & Playlist (R)"
+                    onClick={() => {
+                      if (!playlistOpen) {
+                        setDrawerTab(playlist.length > 1 ? 'queue' : 'recent');
+                      }
+                      setPlaylistOpen((v) => !v);
+                    }}
                   >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                      <line x1="4" y1="7" x2="20" y2="7" />
-                      <line x1="4" y1="12" x2="20" y2="12" />
-                      <line x1="4" y1="17" x2="14" y2="17" />
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="9" />
+                      <polyline points="12 7 12 12 15.5 14" />
                     </svg>
                   </button>
                 )}
@@ -2352,48 +2737,162 @@ export default function App() {
         )}
       </div>
 
-      {/* Collapsible Playlist Drawer */}
+      {/* VLC-style Media Library Drawer (Queue & Recent) */}
       {playlistOpen && activeItem && (
-        <aside class="fp-playlist" onClick={(e) => e.stopPropagation()}>
+        <aside class="fp-playlist" aria-label="Media library" onClick={(e) => e.stopPropagation()}>
           <div class="fp-playlist-head">
-            <strong>Playlist ({playlist.length})</strong>
-            <button type="button" class="fp-pill-btn" onClick={() => mediaInputRef.current?.click()}>
-              + Add
-            </button>
-          </div>
-          <div class="fp-playlist-list">
-            {playlist.map((item, idx) => (
-              <div
-                key={item.id}
-                class={`fp-playlist-item ${idx === activeIndex ? 'active' : ''}`}
-                role="button"
-                tabIndex={0}
-                onClick={() => playIndex(idx)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') playIndex(idx);
-                }}
+            <div
+              class="fp-seg-row fp-drawer-tabs"
+              style={{
+                '--seg-count': '2',
+                '--seg-idx': drawerTab === 'queue' ? '0' : '1',
+              } as Record<string, string>}
+            >
+              <span class="fp-seg-thumb" aria-hidden="true" />
+              <button
+                type="button"
+                class={`fp-seg-opt ${drawerTab === 'queue' ? 'active' : ''}`}
+                onClick={() => setDrawerTab('queue')}
               >
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div class="fp-playlist-name">{item.name}</div>
-                  <div class="fp-playlist-meta">
-                    {item.isAudioOnly ? 'Audio' : 'Video'}
-                    {item.size ? ` · ${formatBytes(item.size)}` : ''}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  class="fp-remove-btn"
-                  aria-label={`Remove ${item.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    removeMediaItem(item.id);
+                Queue ({playlist.length})
+              </button>
+              <button
+                type="button"
+                class={`fp-seg-opt ${drawerTab === 'recent' ? 'active' : ''}`}
+                onClick={() => setDrawerTab('recent')}
+              >
+                Recent ({recentFiles.length})
+              </button>
+            </div>
+            {drawerTab === 'queue' ? (
+              <button type="button" class="fp-pill-btn" onClick={() => void openMediaPicker()}>
+                + Add
+              </button>
+            ) : recentFiles.length > 0 ? (
+              <button type="button" class="fp-recent-clear" onClick={handleClearRecent}>
+                Clear
+              </button>
+            ) : null}
+          </div>
+
+          {drawerTab === 'queue' ? (
+            <div class="fp-playlist-list">
+              {playlist.map((item, idx) => (
+                <div
+                  key={item.id}
+                  class={`fp-playlist-item ${idx === activeIndex ? 'active' : ''}`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => playIndex(idx)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') playIndex(idx);
                   }}
                 >
-                  ✕
-                </button>
-              </div>
-            ))}
-          </div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div class="fp-playlist-name">{item.name}</div>
+                    <div class="fp-playlist-meta">
+                      {item.isAudioOnly ? 'Audio' : 'Video'}
+                      {item.size ? ` · ${formatBytes(item.size)}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    class="fp-remove-btn"
+                    aria-label={`Remove ${item.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeMediaItem(item.id);
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div class="fp-playlist-list">
+              {recentFiles.length === 0 ? (
+                <div class="fp-drawer-empty">Opened files will appear here.</div>
+              ) : (
+                recentFiles.map((rec) => {
+                  const isCurrent = mediaFileKey(activeItem) === rec.key;
+                  const pct =
+                    rec.duration && rec.duration > 0 && rec.lastTime
+                      ? Math.max(2, Math.min(100, Math.round((rec.lastTime / rec.duration) * 100)))
+                      : 0;
+                  const metaParts: string[] = [];
+                  if (rec.duration && rec.duration > 0) {
+                    metaParts.push(
+                      rec.lastTime && rec.lastTime > 12
+                        ? `${formatTime(rec.lastTime)} / ${formatTime(rec.duration)}`
+                        : formatTime(rec.duration),
+                    );
+                  }
+                  if (rec.audioLabel) metaParts.push(rec.audioLabel);
+                  if (rec.subtitleLabel) {
+                    metaParts.push(
+                      rec.subtitleLabel === 'Off' ? 'Subs Off' : `CC ${rec.subtitleLabel}`,
+                    );
+                  }
+                  return (
+                    <div
+                      key={rec.key}
+                      class={`fp-playlist-item fp-drawer-recent ${isCurrent ? 'active' : ''}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => void openRecentRecord(rec)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          void openRecentRecord(rec);
+                        }
+                      }}
+                    >
+                      <div class="fp-recent-thumb fp-recent-thumb-sm">
+                        {rec.thumbnail ? (
+                          <img src={rec.thumbnail} alt="" />
+                        ) : rec.isAudioOnly ? (
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+                            <path d="M9 18V5l12-2v13" />
+                            <circle cx="6" cy="18" r="3" />
+                            <circle cx="18" cy="16" r="3" />
+                          </svg>
+                        ) : (
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14z" />
+                          </svg>
+                        )}
+                        {pct > 0 && (
+                          <span class="fp-recent-prog" aria-hidden="true">
+                            <span style={{ width: `${pct}%` }} />
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div class="fp-playlist-name" title={rec.name}>
+                          {rec.name}
+                        </div>
+                        <div class="fp-playlist-meta">
+                          {metaParts.join(' · ') || formatBytes(rec.size) || 'Local media'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        class="fp-remove-btn fp-recent-del"
+                        aria-label={`Remove ${rec.name} from recent`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveRecent(rec.key);
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
         </aside>
       )}
     </div>
