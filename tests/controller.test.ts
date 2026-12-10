@@ -81,6 +81,44 @@ describe('FloatPaneController', () => {
     controller.destroy();
   });
 
+  it('reports No video and disables Float Video on YouTube non-watch pages with cached hidden videos', async () => {
+    document.body.innerHTML = `
+      <ytd-watch-flexy hidden>
+        <video class="html5-main-video" src="blob:https://www.youtube.com/old"></video>
+        <div id="comments">Cached comments</div>
+      </ytd-watch-flexy>
+    `;
+    const ghost = document.querySelector<HTMLVideoElement>('video')!;
+    Object.defineProperty(ghost, 'readyState', { value: 0, configurable: true });
+    Object.defineProperty(ghost, 'paused', { value: true, configurable: true });
+
+    const fakeWin = {
+      ...window,
+      location: new URL('https://www.youtube.com/paid_memberships'),
+      innerWidth: 1280,
+      innerHeight: 800,
+      addEventListener: window.addEventListener.bind(window),
+      removeEventListener: window.removeEventListener.bind(window),
+      setInterval: window.setInterval.bind(window),
+      clearInterval: window.clearInterval.bind(window),
+      setTimeout: window.setTimeout.bind(window),
+      clearTimeout: window.clearTimeout.bind(window),
+      getComputedStyle: window.getComputedStyle.bind(window),
+    } as unknown as Window;
+
+    const controller = new FloatPaneController(fakeWin, document);
+    await controller.init();
+
+    const status = await controller.getStatus();
+    expect(status.videoCount).toBe(0);
+    expect(status.canPopMedia).toBe(false);
+    expect(status.presets).toEqual([]);
+    expect(status.media.subtitle).toContain('No video');
+    expect(status.media.ctaLabel).toBe('No Video');
+
+    controller.destroy();
+  });
+
   it('opens PiP on Auto-PiP tab shift and exits automatically when returning to the tab', async () => {
     const origMediaSession = Object.getOwnPropertyDescriptor(navigator, 'mediaSession');
     const origVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
