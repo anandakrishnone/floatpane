@@ -1,5 +1,5 @@
 import type { AdapterContext, AdapterSession, ChapterItem, PiPAction, SiteAdapter, WidgetPreset } from '../types/adapter';
-import { findBestVideo } from '../core/video-finder';
+import { findBestVideo, isElementHidden, isVideoPlayable } from '../core/video-finder';
 import { getTextTrimmed, queryFirst, safeClick } from '../shared/dom';
 import { parseTimecode } from '../shared/time';
 import { createDomSubtitleObserver, extractPageTitle, isButtonActive } from './base';
@@ -46,14 +46,27 @@ export function extractYouTubeChapters(doc: Document): ChapterItem[] {
   return chapters.sort((a, b) => a.startSeconds - b.startSeconds);
 }
 
-function getYouTubeLiveChat(doc: Document): HTMLElement | null {
+function isYouTubeWatchPage(url: URL): boolean {
+  return (
+    url.pathname === '/watch' ||
+    url.pathname.startsWith('/live/') ||
+    url.pathname.startsWith('/embed/')
+  );
+}
+
+function getYouTubeLiveChat(doc: Document, win: Window = doc.defaultView ?? window): HTMLElement | null {
   const frame = queryFirst<HTMLElement>(doc, [
     'ytd-live-chat-frame:not([collapsed])',
     '#chat-container ytd-live-chat-frame:not([collapsed])',
   ]);
-  if (frame) return frame;
+  if (frame && !isElementHidden(frame, win)) return frame;
   const fallback = doc.querySelector<HTMLElement>('#chat');
-  if (fallback && !fallback.hasAttribute('collapsed') && fallback.offsetHeight > 40) {
+  if (
+    fallback &&
+    !fallback.hasAttribute('collapsed') &&
+    !isElementHidden(fallback, win) &&
+    fallback.offsetHeight > 40
+  ) {
     return fallback;
   }
   return null;
@@ -70,22 +83,28 @@ export const youtubeAdapter: SiteAdapter = {
     return isYouTubeHost(url);
   },
 
-  getPresets(doc: Document): WidgetPreset[] {
+  getPresets(doc: Document, url: URL): WidgetPreset[] {
     const presets: WidgetPreset[] = [];
-    if (getYouTubeLiveChat(doc)) {
+    const win = doc.defaultView ?? window;
+    if (getYouTubeLiveChat(doc, win)) {
       presets.push({
         id: 'yt-live-chat',
         label: 'YouTube Live Chat',
         description: 'Float just the live stream chat panel',
-        resolve: (d) => getYouTubeLiveChat(d),
+        resolve: (d) => getYouTubeLiveChat(d, d.defaultView ?? window),
       });
     }
-    presets.push({
-      id: 'yt-comments',
-      label: 'Comments Thread',
-      description: 'Float the comments section while scrolling or working',
-      resolve: (d) => d.querySelector<HTMLElement>('#comments'),
-    });
+    if (isYouTubeWatchPage(url)) {
+      presets.push({
+        id: 'yt-comments',
+        label: 'Comments Thread',
+        description: 'Float the comments section while scrolling or working',
+        resolve: (d) => {
+          const el = d.querySelector<HTMLElement>('#comments');
+          return el && !isElementHidden(el, d.defaultView ?? window) ? el : null;
+        },
+      });
+    }
     return presets;
   },
 
@@ -111,8 +130,11 @@ export const youtubeAdapter: SiteAdapter = {
       }
     }
 
+    const mainCandidate = doc.querySelector<HTMLVideoElement>('video.html5-main-video');
     const video =
-      doc.querySelector<HTMLVideoElement>('video.html5-main-video') ?? findBestVideo(doc, win)?.video ?? null;
+      (mainCandidate && isVideoPlayable(mainCandidate, win) ? mainCandidate : null) ??
+      findBestVideo(doc, win)?.video ??
+      null;
     if (!video) return null;
 
     const title = extractPageTitle(doc, 'YouTube', [
@@ -121,7 +143,7 @@ export const youtubeAdapter: SiteAdapter = {
       '#title h1',
     ]).replace(/\s*-\s*YouTube$/, '');
 
-    const liveChatEl = getYouTubeLiveChat(doc);
+    const liveChatEl = getYouTubeLiveChat(doc, win);
 
     const buildActions = (): PiPAction[] => {
       const actions: PiPAction[] = [];
