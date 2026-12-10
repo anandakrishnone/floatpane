@@ -79,6 +79,22 @@ describe('Site Adapters', () => {
     expect(actions.some((a) => a.id === 'next')).toBe(true);
   });
 
+  it('YouTube adapter ignores hidden unloaded SPA videos and Comments on non-watch pages like /paid_memberships', () => {
+    document.body.innerHTML = `
+      <ytd-watch-flexy hidden>
+        <video class="html5-main-video" src="blob:https://www.youtube.com/old"></video>
+        <div id="comments">Old cached comments</div>
+      </ytd-watch-flexy>
+    `;
+    const ghostVideo = document.querySelector<HTMLVideoElement>('video')!;
+    Object.defineProperty(ghostVideo, 'readyState', { value: 0, configurable: true });
+    Object.defineProperty(ghostVideo, 'paused', { value: true, configurable: true });
+
+    const ctx = createCtx('https://www.youtube.com/paid_memberships');
+    expect(youtubeAdapter.createSession(ctx)).toBeNull();
+    expect(youtubeAdapter.getPresets?.(document, ctx.url)).toEqual([]);
+  });
+
   it('OTT adapter mirrors Netflix DOM captions, exposes Skip Intro, and honors DRM Safe Mode', () => {
     document.body.innerHTML = `
       <div data-uia="video-title">Stranger Things</div>
