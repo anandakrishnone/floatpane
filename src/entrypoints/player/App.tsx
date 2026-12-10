@@ -8,6 +8,11 @@ import {
   MkvStreamEngine,
 } from '../../shared/mkv-audio-engine';
 import { parseMkvMetadata, type MkvMetadata } from '../../shared/mkv-demuxer';
+import {
+  matchSavedTrack,
+  readFileTrackPreference,
+  saveFileTrackPreference,
+} from '../../shared/player-prefs';
 import { getSettings, watchSettings } from '../../shared/storage';
 import {
   findActiveCueText,
@@ -319,7 +324,10 @@ export default function App() {
     setMkvSubVersion(0);
     activeAudioIdRef.current = 'native-0';
     setActiveAudioId('native-0');
-    if (activeSubIdRef.current?.startsWith('mkv-sub-')) {
+    if (
+      activeSubIdRef.current?.startsWith('mkv-sub-') ||
+      activeSubIdRef.current?.startsWith('native-')
+    ) {
       activeSubIdRef.current = null;
       setActiveSubId(null);
     }
@@ -345,44 +353,91 @@ export default function App() {
         });
         mkvEngineRef.current = engine;
 
-        // Auto-select default embedded audio track
+        const savedPref = readFileTrackPreference(activeItem, true);
+
+        // Restore remembered audio track for this file (last 10 files) or fall back to container default
         const defAudio = meta.audioTracks.find((t) => t.isDefault) ?? meta.audioTracks[0];
-        if (defAudio) {
-          const trackId = `mkv-audio-${defAudio.trackNumber}`;
+        const restoredAudio = matchSavedTrack(meta.audioTracks, savedPref?.audio, (t) => ({
+          id: `mkv-audio-${t.trackNumber}`,
+          lang: t.language,
+          label: t.displayLabel,
+        }));
+        const chosenAudio = restoredAudio ?? defAudio;
+        if (chosenAudio) {
+          const trackId = `mkv-audio-${chosenAudio.trackNumber}`;
           activeAudioIdRef.current = trackId;
           setActiveAudioId(trackId);
-          const backend = classifyMkvAudioBackend(defAudio.codecId);
-          if (backend === 'eac3-wasm' || backend === 'pcm') {
+          const backend = classifyMkvAudioBackend(chosenAudio.codecId);
+          const needsEngine =
+            backend === 'eac3-wasm' ||
+            backend === 'pcm' ||
+            chosenAudio.trackNumber !== defAudio?.trackNumber;
+          if (needsEngine) {
             mkvEngineWantedRef.current = true;
             silenceNativeVideo(vid, mutedRef.current);
             engine.setGain(mutedRef.current ? 0 : volumeRef.current);
             engine.setAudioDelay(audioDelayRef.current);
-            const ok = await engine.selectAudioTrack(defAudio.trackNumber);
+            const ok = await engine.selectAudioTrack(chosenAudio.trackNumber);
             if (!cancelled && ok) {
               silenceNativeVideo(vid, mutedRef.current);
               engine.setGain(mutedRef.current ? 0 : volumeRef.current);
               const countNote =
                 meta.audioTracks.length > 1 ? ` · ${meta.audioTracks.length} audio tracks` : '';
-              showOsd(`${defAudio.displayLabel} (${defAudio.badge})${countNote}`);
+              showOsd(`${chosenAudio.displayLabel} (${chosenAudio.badge})${countNote}`);
             } else if (!cancelled) {
               mkvEngineWantedRef.current = false;
               releaseNativeVideoSilence();
             }
           } else if (meta.audioTracks.length > 1) {
-            showOsd(`${meta.audioTracks.length} embedded audio tracks`);
+            showOsd(
+              restoredAudio
+                ? `${chosenAudio.displayLabel} · ${meta.audioTracks.length} audio tracks`
+                : `${meta.audioTracks.length} embedded audio tracks`,
+            );
           }
         }
 
-        // Auto-select default embedded text subtitle if user hasn't picked one already
-        const defSub = meta.subtitleTracks.find(
-          (s) => isTextSubtitleCodec(s.codecId) && s.isDefault,
-        );
-        if (defSub && !activeSubIdRef.current && !cancelled) {
-          const subId = `mkv-sub-${defSub.trackNumber}`;
-          activeSubIdRef.current = subId;
-          setActiveSubId(subId);
-          engine.setSubtitleStreaming(true);
-          void engine.primeSubtitlesAt(vid.currentTime);
+        // Restore remembered subtitle decision (explicit Off OR chosen track) instead of resetting to default
+        const textSubs = meta.subtitleTracks.filter((s) => isTextSubtitleCodec(s.codecId));
+        if (!cancelled) {
+          if (savedPref && 'subtitle' in savedPref) {
+            if (savedPref.subtitle === null) {
+              activeSubIdRef.current = null;
+              setActiveSubId(null);
+              engine.setSubtitleStreaming(false);
+            } else if (savedPref.subtitle) {
+              const matchedMkvSub = matchSavedTrack(textSubs, savedPref.subtitle, (s) => ({
+                id: `mkv-sub-${s.trackNumber}`,
+                lang: s.language,
+                label: s.displayLabel,
+              }));
+              if (matchedMkvSub) {
+                const subId = `mkv-sub-${matchedMkvSub.trackNumber}`;
+                activeSubIdRef.current = subId;
+                setActiveSubId(subId);
+                engine.setSubtitleStreaming(true);
+                void engine.primeSubtitlesAt(vid.currentTime);
+              } else {
+                const matchedExtSub = matchSavedTrack(subTracksRef.current, savedPref.subtitle, (t) => ({
+                  id: t.id,
+                  label: t.label,
+                }));
+                if (matchedExtSub) {
+                  activeSubIdRef.current = matchedExtSub.id;
+                  setActiveSubId(matchedExtSub.id);
+                }
+              }
+            }
+          } else {
+            const defSub = textSubs.find((s) => s.isDefault);
+            if (defSub && !activeSubIdRef.current) {
+              const subId = `mkv-sub-${defSub.trackNumber}`;
+              activeSubIdRef.current = subId;
+              setActiveSubId(subId);
+              engine.setSubtitleStreaming(true);
+              void engine.primeSubtitlesAt(vid.currentTime);
+            }
+          }
         }
       })
       .catch(() => undefined);
@@ -614,7 +669,7 @@ export default function App() {
     showOsd(`Speed ${clamped}×`);
   };
 
-  const selectSubtitleTrack = (id: string | null) => {
+  const selectSubtitleTrack = (id: string | null, persist = true) => {
     activeSubIdRef.current = id;
     setActiveSubId(id);
     const vid = videoRef.current;
@@ -631,11 +686,42 @@ export default function App() {
       void mkvEngineRef.current?.primeSubtitlesAt(vid?.currentTime ?? 0);
       const num = Number(id.replace('mkv-sub-', ''));
       const matched = mkvMetaRef.current?.subtitleTracks.find((s) => s.trackNumber === num);
+      if (persist && activeItemRef.current) {
+        saveFileTrackPreference(activeItemRef.current, {
+          subtitle: {
+            id,
+            lang: matched?.language,
+            label: matched?.displayLabel,
+          },
+        });
+      }
       showOsd(`Subtitles: ${matched?.displayLabel ?? 'Embedded'}`);
       return;
     }
     mkvEngineRef.current?.setSubtitleStreaming(false);
     const matchedParsed = subTracksRef.current.find((t) => t.id === id);
+    if (persist && activeItemRef.current) {
+      if (id === null) {
+        saveFileTrackPreference(activeItemRef.current, { subtitle: null });
+      } else if (id.startsWith('native-')) {
+        const idx = Number(id.replace('native-', ''));
+        const nativeTrack = Number.isFinite(idx) ? vid?.textTracks?.[idx] : undefined;
+        saveFileTrackPreference(activeItemRef.current, {
+          subtitle: {
+            id,
+            lang: nativeTrack?.language || undefined,
+            label: nativeTrack?.label || undefined,
+          },
+        });
+      } else if (matchedParsed) {
+        saveFileTrackPreference(activeItemRef.current, {
+          subtitle: {
+            id,
+            label: matchedParsed.label,
+          },
+        });
+      }
+    }
     if (id === null) showOsd('Subtitles Off');
     else if (matchedParsed) showOsd(`Subtitles: ${matchedParsed.label}`);
     else showOsd('Subtitles On');
@@ -777,7 +863,7 @@ export default function App() {
     return opts;
   };
 
-  const selectAudioTrackById = (trackId: string) => {
+  const selectAudioTrackById = (trackId: string, persist = true) => {
     activeAudioIdRef.current = trackId;
     setActiveAudioId(trackId);
     const vid = videoRef.current as ExtendedMediaElement | null;
@@ -790,6 +876,15 @@ export default function App() {
       const engine = mkvEngineRef.current;
       const track = meta?.audioTracks.find((t) => t.trackNumber === trackNum);
       if (track && engine && meta) {
+        if (persist && activeItemRef.current) {
+          saveFileTrackPreference(activeItemRef.current, {
+            audio: {
+              id: trackId,
+              lang: track.language,
+              label: track.displayLabel,
+            },
+          });
+        }
         const defTrack = meta.audioTracks.find((t) => t.isDefault) ?? meta.audioTracks[0];
         const backend = classifyMkvAudioBackend(track.codecId);
         const needsEngine =
@@ -826,6 +921,11 @@ export default function App() {
       mkvEngineWantedRef.current = false;
       void mkvEngineRef.current?.selectAudioTrack(null);
       const ext = extAudioTracksRef.current.find((t) => t.id === trackId);
+      if (persist && activeItemRef.current && ext) {
+        saveFileTrackPreference(activeItemRef.current, {
+          audio: { id: trackId, label: ext.label },
+        });
+      }
       silenceNativeVideo(vid, mutedRef.current);
       if (aud && ext) {
         if (aud.src !== ext.url) aud.src = ext.url;
@@ -844,10 +944,18 @@ export default function App() {
       releaseNativeVideoSilence();
       if (aud) aud.pause();
       const idx = Number(trackId.replace('native-', '')) || 0;
+      let nativeLang: string | undefined;
+      let nativeLabel: string | undefined;
       if (vid?.audioTracks && vid.audioTracks.length > 0) {
         for (let i = 0; i < vid.audioTracks.length; i += 1) {
           const t = vid.audioTracks[i];
-          if (t) t.enabled = i === idx;
+          if (t) {
+            t.enabled = i === idx;
+            if (i === idx) {
+              nativeLang = t.language || undefined;
+              nativeLabel = t.label || undefined;
+            }
+          }
         }
         syncNativeTracks();
       }
@@ -855,6 +963,15 @@ export default function App() {
         applyVolume(mutedRef.current ? 0 : volumeRef.current, false);
       }
       const chosen = buildAudioOptions().find((o) => o.id === trackId);
+      if (persist && activeItemRef.current) {
+        saveFileTrackPreference(activeItemRef.current, {
+          audio: {
+            id: trackId,
+            lang: nativeLang,
+            label: nativeLabel || chosen?.label,
+          },
+        });
+      }
       showOsd(`Audio: ${chosen?.label ?? 'Original (Embedded)'}`);
     }
     setOpenMenu('none');
@@ -927,7 +1044,13 @@ export default function App() {
     const firstSub = addedSubs[0];
     if (firstSub) {
       setSubTracks((prev) => [...prev, ...addedSubs]);
+      activeSubIdRef.current = firstSub.id;
       setActiveSubId(firstSub.id);
+      if (activeItemRef.current && addedMedia.length === 0) {
+        saveFileTrackPreference(activeItemRef.current, {
+          subtitle: { id: firstSub.id, label: firstSub.label },
+        });
+      }
       showOsd(`Loaded ${addedSubs.length === 1 ? firstSub.label : `${addedSubs.length} subtitle tracks`}`);
     }
 
@@ -1476,12 +1599,113 @@ export default function App() {
               }}
               onDblClick={toggleFullscreen}
               onLoadedMetadata={(e) => {
-                const vid = e.currentTarget as HTMLVideoElement;
+                const vid = e.currentTarget as ExtendedMediaElement;
                 const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
                 setDuration(dur);
                 vid.playbackRate = speed;
                 applyVolume(mutedRef.current ? 0 : volumeRef.current, false);
                 syncNativeTracks();
+
+                // Restore remembered audio & subtitle tracks for non-MKV files (last 10 files)
+                if (!mkvMetaRef.current) {
+                  const savedPref = readFileTrackPreference(activeItem, true);
+                  if (savedPref?.audio) {
+                    if (vid.audioTracks && vid.audioTracks.length > 0) {
+                      const nativeAudioList: Array<{
+                        id: string;
+                        index: number;
+                        lang?: string;
+                        label?: string;
+                      }> = [];
+                      for (let i = 0; i < vid.audioTracks.length; i += 1) {
+                        const t = vid.audioTracks[i];
+                        if (!t) continue;
+                        nativeAudioList.push({
+                          id: `native-${i}`,
+                          index: i,
+                          lang: t.language || undefined,
+                          label: t.label || t.language || `Audio Track ${i + 1}`,
+                        });
+                      }
+                      const matchedAudio = matchSavedTrack(nativeAudioList, savedPref.audio, (t) => t);
+                      if (matchedAudio) {
+                        for (let i = 0; i < vid.audioTracks.length; i += 1) {
+                          const t = vid.audioTracks[i];
+                          if (t) t.enabled = i === matchedAudio.index;
+                        }
+                        activeAudioIdRef.current = matchedAudio.id;
+                        setActiveAudioId(matchedAudio.id);
+                        syncNativeTracks();
+                      }
+                    } else if (extAudioTracksRef.current.length > 0) {
+                      const matchedExt = matchSavedTrack(
+                        extAudioTracksRef.current,
+                        savedPref.audio,
+                        (t) => ({ id: t.id, label: t.label }),
+                      );
+                      if (matchedExt) {
+                        selectAudioTrackById(matchedExt.id, false);
+                      }
+                    }
+                  }
+
+                  if (savedPref && 'subtitle' in savedPref) {
+                    if (savedPref.subtitle === null) {
+                      activeSubIdRef.current = null;
+                      setActiveSubId(null);
+                      if (vid.textTracks) {
+                        for (let i = 0; i < vid.textTracks.length; i += 1) {
+                          const t = vid.textTracks[i];
+                          if (t && !isSyntheticPipTrack(t)) t.mode = 'disabled';
+                        }
+                      }
+                    } else if (savedPref.subtitle) {
+                      const matchedExtSub = matchSavedTrack(
+                        subTracksRef.current,
+                        savedPref.subtitle,
+                        (t) => ({ id: t.id, label: t.label }),
+                      );
+                      if (matchedExtSub) {
+                        activeSubIdRef.current = matchedExtSub.id;
+                        setActiveSubId(matchedExtSub.id);
+                      } else if (vid.textTracks) {
+                        const nativeSubs: Array<{
+                          id: string;
+                          index: number;
+                          lang?: string;
+                          label?: string;
+                        }> = [];
+                        for (let i = 0; i < vid.textTracks.length; i += 1) {
+                          const t = vid.textTracks[i];
+                          if (!t || isSyntheticPipTrack(t)) continue;
+                          if (t.kind !== 'subtitles' && t.kind !== 'captions') continue;
+                          nativeSubs.push({
+                            id: `native-${i}`,
+                            index: i,
+                            lang: t.language || undefined,
+                            label: t.label || t.language || `Embedded Track ${i + 1}`,
+                          });
+                        }
+                        const matchedNativeSub = matchSavedTrack(
+                          nativeSubs,
+                          savedPref.subtitle,
+                          (t) => t,
+                        );
+                        if (matchedNativeSub) {
+                          activeSubIdRef.current = matchedNativeSub.id;
+                          setActiveSubId(matchedNativeSub.id);
+                          for (let i = 0; i < vid.textTracks.length; i += 1) {
+                            const t = vid.textTracks[i];
+                            if (t && !isSyntheticPipTrack(t)) {
+                              t.mode = i === matchedNativeSub.index ? 'showing' : 'disabled';
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+
                 const saved = readResumeTime(activeItem);
                 if (saved > 12 && dur > 30 && saved < dur - 20) {
                   vid.currentTime = saved;
