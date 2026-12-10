@@ -140,4 +140,101 @@ describe('ShortsOverlayPill', () => {
     controller.destroy();
     expect(document.getElementById(SHORTS_OVERLAY_HOST_ID)).toBeNull();
   });
+
+  it('docks inside YouTube masthead beside #end so it never blocks the Comments close button, and falls back to bottom-left on narrow viewports', () => {
+    document.body.innerHTML = `
+      <ytd-masthead>
+        <div id="center"></div>
+        <div id="end"></div>
+      </ytd-masthead>
+    `;
+    const masthead = document.querySelector('ytd-masthead')!;
+    const center = document.querySelector('#center')!;
+    const end = document.querySelector('#end')!;
+
+    vi.spyOn(masthead, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      bottom: 56,
+      left: 0,
+      right: 1280,
+      width: 1280,
+      height: 56,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const centerRectSpy = vi.spyOn(center, 'getBoundingClientRect').mockReturnValue({
+      top: 8,
+      bottom: 48,
+      left: 300,
+      right: 760,
+      width: 460,
+      height: 40,
+      x: 300,
+      y: 8,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const endRectSpy = vi.spyOn(end, 'getBoundingClientRect').mockReturnValue({
+      top: 8,
+      bottom: 48,
+      left: 1050,
+      right: 1264,
+      width: 214,
+      height: 40,
+      x: 1050,
+      y: 8,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    const fakeWin = createFakeWindow('https://www.youtube.com/shorts/abc123');
+    const overlay = new ShortsOverlayPill(
+      document,
+      { onTogglePiP: vi.fn(), onToggleAutoScroll: vi.fn() },
+      fakeWin,
+    );
+    overlay.update({
+      platform: 'youtube-shorts',
+      enabled: true,
+      autoScroll: false,
+      pipActive: false,
+    });
+
+    const host = document.getElementById(SHORTS_OVERLAY_HOST_ID)!;
+    // Vertically centered inside 56px masthead (top: 10px) and 12px left of #end (right: 1280 - 1050 + 12 = 242px)
+    expect(host.style.top).toBe('10px');
+    expect(host.style.right).toBe('242px');
+    expect(host.style.bottom).toBe('auto');
+
+    // Narrow viewport where masthead gap < pill width -> falls back cleanly to bottom-left
+    Object.defineProperty(fakeWin, 'innerWidth', { value: 780, configurable: true });
+    centerRectSpy.mockReturnValue({
+      top: 8,
+      bottom: 48,
+      left: 140,
+      right: 520,
+      width: 380,
+      height: 40,
+      x: 140,
+      y: 8,
+      toJSON: () => ({}),
+    } as DOMRect);
+    endRectSpy.mockReturnValue({
+      top: 8,
+      bottom: 48,
+      left: 560,
+      right: 768,
+      width: 208,
+      height: 40,
+      x: 560,
+      y: 8,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    overlay.syncPosition();
+    expect(host.style.bottom).toBe('16px');
+    expect(host.style.left).toBe('16px');
+    expect(host.style.top).toBe('auto');
+
+    overlay.unmount();
+  });
 });
