@@ -20,7 +20,60 @@ export function unlockVideoForPiP(video: HTMLVideoElement): void {
   }
 }
 
+export function isElementHidden(el: Element, win: Window = window): boolean {
+  let node: Element | null = el;
+  while (node) {
+    if (node instanceof HTMLElement && (node.hidden || node.hasAttribute('hidden'))) {
+      return true;
+    }
+    try {
+      const style = win.getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden') {
+        return true;
+      }
+    } catch {
+      // Ignore detached element style read
+    }
+    if (node.parentElement) {
+      node = node.parentElement;
+    } else {
+      const root = node.getRootNode?.();
+      node = root instanceof ShadowRoot ? root.host : null;
+    }
+  }
+  return false;
+}
+
+export function isVideoPlayable(video: HTMLVideoElement, win: Window = window): boolean {
+  const hasLoadedMedia = video.readyState >= 1 || Boolean(video.srcObject);
+  if (!hasLoadedMedia) {
+    return false;
+  }
+
+  const playing = !video.paused && !video.ended && video.readyState >= 2;
+  if (playing) {
+    return true;
+  }
+
+  if (isElementHidden(video, win)) {
+    return false;
+  }
+
+  const rect = video.getBoundingClientRect();
+  const hasRenderedBox = rect.width > 0 && rect.height > 0;
+  const hasIntrinsicSize = (video.videoWidth || 0) > 0 && (video.videoHeight || 0) > 0;
+  if (!hasRenderedBox && !hasIntrinsicSize && !video.srcObject) {
+    return false;
+  }
+
+  return true;
+}
+
 export function scoreVideoElement(video: HTMLVideoElement, win: Window = window): ScoredVideo {
+  if (!isVideoPlayable(video, win)) {
+    return { video, score: -1, playing: false, area: 0 };
+  }
+
   const rect = video.getBoundingClientRect();
   const visibleWidth = Math.max(0, Math.min(rect.right, win.innerWidth) - Math.max(rect.left, 0));
   const visibleHeight = Math.max(0, Math.min(rect.bottom, win.innerHeight) - Math.max(rect.top, 0));
@@ -29,21 +82,10 @@ export function scoreVideoElement(video: HTMLVideoElement, win: Window = window)
   const intrinsicArea = (video.videoWidth || 0) * (video.videoHeight || 0);
   const area = visibleArea || fallbackArea || intrinsicArea;
 
-  const hasSource = Boolean(
-    video.currentSrc ||
-      video.src ||
-      video.srcObject ||
-      video.querySelector('source') ||
-      video.readyState > 0,
-  );
-
   const playing = !video.paused && !video.ended && video.readyState >= 2;
   const audible = !video.muted && video.volume > 0;
 
   let score = 0;
-  if (!hasSource && area === 0) {
-    return { video, score: -1, playing: false, area: 0 };
-  }
 
   if (playing) score += 10_000;
   if (audible) score += 2_500;
@@ -59,14 +101,9 @@ export function scoreVideoElement(video: HTMLVideoElement, win: Window = window)
     score -= 1_200;
   }
 
-  // Penalize hidden videos unless nothing else is available
-  try {
-    const computed = win.getComputedStyle(video);
-    if (computed.display === 'none' || computed.visibility === 'hidden') {
-      score -= 3_000;
-    }
-  } catch {
-    // Ignore detached element style read
+  // Penalize hidden videos unless actively playing
+  if (isElementHidden(video, win)) {
+    score -= 3_000;
   }
 
   return { video, score, playing, area };
@@ -74,6 +111,13 @@ export function scoreVideoElement(video: HTMLVideoElement, win: Window = window)
 
 export function findAllVideos(doc: Document = document): HTMLVideoElement[] {
   return collectElementsDeep<HTMLVideoElement>(doc, 'video');
+}
+
+export function findPlayableVideos(
+  doc: Document = document,
+  win: Window = window,
+): HTMLVideoElement[] {
+  return findAllVideos(doc).filter((video) => isVideoPlayable(video, win));
 }
 
 export function findBestVideo(
