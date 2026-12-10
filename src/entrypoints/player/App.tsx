@@ -185,6 +185,7 @@ export default function App() {
   const [muted, setMuted] = useState<boolean>(false);
   const [speed, setSpeed] = useState<number>(1);
   const [loop, setLoop] = useState<boolean>(false);
+  const [shuffle, setShuffle] = useState<boolean>(false);
   const [fitMode, setFitMode] = useState<FitMode>('contain');
   const [floating, setFloating] = useState<boolean>(false);
 
@@ -192,6 +193,9 @@ export default function App() {
   const [playlistOpen, setPlaylistOpen] = useState<boolean>(false);
   const [drawerTab, setDrawerTab] = useState<'queue' | 'recent'>('queue');
   const [recentFiles, setRecentFiles] = useState<RecentFileRecord[]>(() => loadRecentFilesSync());
+  const [selectedRecentKeys, setSelectedRecentKeys] = useState<string[]>([]);
+  const [dragQueueIdx, setDragQueueIdx] = useState<number | null>(null);
+  const [dragOverQueueIdx, setDragOverQueueIdx] = useState<number | null>(null);
   const [openMenu, setOpenMenu] = useState<'none' | 'subs' | 'audio' | 'more'>('none');
   const [draggingFiles, setDraggingFiles] = useState<boolean>(false);
   const [scrubbing, setScrubbing] = useState<boolean>(false);
@@ -230,6 +234,7 @@ export default function App() {
   const subDelayRef = useRef<number>(subDelay);
   const playlistRef = useRef<LocalMediaItem[]>(playlist);
   const activeIndexRef = useRef<number>(activeIndex);
+  const shuffleRef = useRef<boolean>(shuffle);
   const settingsRef = useRef<FloatPaneSettings>(settings);
   const audioTracksRef = useRef<AudioTrackItem[]>(audioTracks);
   const extAudioTracksRef = useRef<ExternalAudioTrack[]>(extAudioTracks);
@@ -244,6 +249,7 @@ export default function App() {
   subDelayRef.current = subDelay;
   playlistRef.current = playlist;
   activeIndexRef.current = activeIndex;
+  shuffleRef.current = shuffle;
   settingsRef.current = settings;
   audioTracksRef.current = audioTracks;
   extAudioTracksRef.current = extAudioTracks;
@@ -1141,8 +1147,12 @@ export default function App() {
       if (focusFirstNew && prevLen > 0) {
         setCurrentTime(0);
       }
-      if (prevLen + addedMedia.length > 1 && !focusFirstNew) {
-        showOsd(`Queued ${addedMedia.length} file${addedMedia.length === 1 ? '' : 's'}`);
+      if (!focusFirstNew && prevLen > 0) {
+        showOsd(
+          `Added ${addedMedia.length} file${addedMedia.length === 1 ? '' : 's'} to queue (${prevLen + addedMedia.length})`,
+        );
+      } else if (addedMedia.length > 1) {
+        showOsd(`Queued ${addedMedia.length} files`);
       }
 
       // Persist opened files (including FileSystemFileHandle when available) into Recent (max 10)
@@ -1172,7 +1182,7 @@ export default function App() {
     await ingestEntries(files.map((file) => ({ file })));
   };
 
-  const openMediaPicker = async () => {
+  const openMediaPicker = async (focusNew = false) => {
     const pickerWin = window as PickerWindow;
     if (typeof pickerWin.showOpenFilePicker === 'function') {
       try {
@@ -1200,7 +1210,7 @@ export default function App() {
           }
         }
         if (entries.length > 0) {
-          await ingestEntries(entries, Boolean(activeItemRef.current));
+          await ingestEntries(entries, focusNew);
         }
         return;
       } catch (err) {
@@ -1228,14 +1238,128 @@ export default function App() {
     }
 
     showOsd(`Locate "${record.name}" to reopen`);
-    void openMediaPicker();
+    void openMediaPicker(true);
+  };
+
+  const toggleSelectRecentForQueue = (key: string) => {
+    setSelectedRecentKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+    );
+  };
+
+  const enqueueRecentRecord = async (record: RecentFileRecord) => {
+    if (!activeItemRef.current) {
+      toggleSelectRecentForQueue(record.key);
+      return;
+    }
+
+    if (playlistRef.current.some((i) => mediaFileKey(i) === record.key)) {
+      showOsd('Already in queue');
+      return;
+    }
+
+    const file = await reopenRecentFileHandle(record);
+    if (file) {
+      await ingestEntries([{ file, handle: record.handle }], false);
+      return;
+    }
+
+    showOsd(`Locate "${record.name}" to add to queue`);
+    void openMediaPicker(false);
+  };
+
+  const playSelectedRecentQueue = async () => {
+    const chosen = selectedRecentKeys
+      .map((key) => recentFiles.find((r) => r.key === key))
+      .filter((r): r is RecentFileRecord => Boolean(r));
+    if (chosen.length === 0) return;
+
+    const entries: IngestEntry[] = [];
+    for (const rec of chosen) {
+      const file = await reopenRecentFileHandle(rec);
+      if (file) {
+        entries.push({ file, handle: rec.handle });
+      }
+    }
+
+    if (entries.length === 0) {
+      showOsd('Select those files from disk to build the queue');
+      void openMediaPicker(false);
+      return;
+    }
+
+    setSelectedRecentKeys([]);
+    await ingestEntries(entries, false);
+    if (entries.length > 1) {
+      setDrawerTab('queue');
+      setPlaylistOpen(true);
+    }
+  };
+
+  const moveQueueItem = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx) return;
+    setPlaylist((prev) => {
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= prev.length || toIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      if (!moved) return prev;
+      next.splice(toIdx, 0, moved);
+
+      // Keep activeIndex pinned to the currently playing item without reloading
+      setActiveIndex((cur) => {
+        if (cur === fromIdx) return toIdx;
+        if (fromIdx < cur && toIdx >= cur) return cur - 1;
+        if (fromIdx > cur && toIdx <= cur) return cur + 1;
+        return cur;
+      });
+      return next;
+    });
+  };
+
+  const clearUpcomingQueue = () => {
+    setPlaylist((prev) => {
+      const current = prev[activeIndexRef.current];
+      if (!current) return prev;
+      for (const item of prev) {
+        if (item.id !== current.id) {
+          URL.revokeObjectURL?.(item.url);
+        }
+      }
+      setActiveIndex(0);
+      return [current];
+    });
+    showOsd('Cleared upcoming queue');
+  };
+
+  const playNextInQueue = () => {
+    const list = playlistRef.current;
+    if (list.length < 2) return;
+    const cur = activeIndexRef.current;
+    if (shuffleRef.current) {
+      const candidates = list.map((_, idx) => idx).filter((idx) => idx !== cur);
+      const picked = candidates[Math.floor(Math.random() * candidates.length)];
+      if (picked !== undefined) playIndex(picked);
+      return;
+    }
+    if (cur + 1 < list.length) {
+      playIndex(cur + 1);
+    }
+  };
+
+  const playPrevInQueue = () => {
+    const cur = activeIndexRef.current;
+    if (cur > 0) {
+      playIndex(cur - 1);
+    }
   };
 
   const handleRemoveRecent = (key: string) => {
+    setSelectedRecentKeys((prev) => prev.filter((k) => k !== key));
     void removeRecentFile(key).then(setRecentFiles);
   };
 
   const handleClearRecent = () => {
+    setSelectedRecentKeys([]);
     void clearRecentFiles().then(() => {
       setRecentFiles([]);
       showOsd('Cleared recent history');
@@ -1560,6 +1684,12 @@ export default function App() {
       } else if (k === 'f') {
         e.preventDefault();
         toggleFullscreen();
+      } else if (k === 'p' && e.shiftKey) {
+        e.preventDefault();
+        playPrevInQueue();
+      } else if (k === 'n' && e.shiftKey) {
+        e.preventDefault();
+        playNextInQueue();
       } else if (k === 'p') {
         e.preventDefault();
         void toggleFramelessPiP();
@@ -1810,7 +1940,7 @@ export default function App() {
                     'Video, audio, or external subtitles'
                   ) : (
                     <>
-                      Click to browse <span class="fp-hint-key">⌘O</span>
+                      Click to browse one or multiple files <span class="fp-hint-key">⌘O</span>
                     </>
                   )}
                 </span>
@@ -1828,6 +1958,8 @@ export default function App() {
                   </div>
                   <div class="fp-recent-list">
                     {recentFiles.map((rec) => {
+                      const queueOrder = selectedRecentKeys.indexOf(rec.key);
+                      const isSelectedForQueue = queueOrder !== -1;
                       const pct =
                         rec.duration && rec.duration > 0 && rec.lastTime
                           ? Math.max(2, Math.min(100, Math.round((rec.lastTime / rec.duration) * 100)))
@@ -1850,14 +1982,24 @@ export default function App() {
                       return (
                         <div
                           key={rec.key}
-                          class="fp-recent-row"
+                          class={`fp-recent-row ${isSelectedForQueue ? 'queued' : ''}`}
                           role="button"
                           tabIndex={0}
-                          onClick={() => void openRecentRecord(rec)}
+                          onClick={() => {
+                            if (selectedRecentKeys.length > 0) {
+                              toggleSelectRecentForQueue(rec.key);
+                            } else {
+                              void openRecentRecord(rec);
+                            }
+                          }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter' || e.key === ' ') {
                               e.preventDefault();
-                              void openRecentRecord(rec);
+                              if (selectedRecentKeys.length > 0) {
+                                toggleSelectRecentForQueue(rec.key);
+                              } else {
+                                void openRecentRecord(rec);
+                              }
                             }
                           }}
                         >
@@ -1887,22 +2029,64 @@ export default function App() {
                             </div>
                             <div class="fp-recent-meta">{metaParts.join(' · ') || 'Local media'}</div>
                           </div>
-                          <button
-                            type="button"
-                            class="fp-remove-btn fp-recent-del"
-                            aria-label={`Remove ${rec.name} from recent`}
-                            title="Remove from recent"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleRemoveRecent(rec.key);
-                            }}
-                          >
-                            ✕
-                          </button>
+                          <div class="fp-recent-actions">
+                            <button
+                              type="button"
+                              class={`fp-queue-add-btn ${isSelectedForQueue ? 'selected' : ''}`}
+                              aria-label={
+                                isSelectedForQueue
+                                  ? `Remove ${rec.name} from queue selection`
+                                  : `Add ${rec.name} to queue`
+                              }
+                              aria-pressed={isSelectedForQueue}
+                              title={isSelectedForQueue ? `Queued #${queueOrder + 1}` : 'Add to queue'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleSelectRecentForQueue(rec.key);
+                              }}
+                            >
+                              {isSelectedForQueue ? queueOrder + 1 : '+'}
+                            </button>
+                            <button
+                              type="button"
+                              class="fp-remove-btn fp-recent-del"
+                              aria-label={`Remove ${rec.name} from recent`}
+                              title="Remove from recent"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveRecent(rec.key);
+                              }}
+                            >
+                              ✕
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
                   </div>
+                  {selectedRecentKeys.length > 0 && (
+                    <div class="fp-queue-stage-bar">
+                      <span class="fp-queue-stage-count">
+                        {selectedRecentKeys.length} file{selectedRecentKeys.length === 1 ? '' : 's'} queued
+                      </span>
+                      <div class="fp-queue-stage-actions">
+                        <button
+                          type="button"
+                          class="fp-recent-clear"
+                          onClick={() => setSelectedRecentKeys([])}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          class="fp-queue-play-btn"
+                          onClick={() => void playSelectedRecentQueue()}
+                        >
+                          Play Queue
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </section>
               )}
             </div>
@@ -2133,8 +2317,8 @@ export default function App() {
                     lastTime: 0,
                   }).then(setRecentFiles);
                 }
-                if (!loop && activeIndex + 1 < playlist.length) {
-                  playIndex(activeIndex + 1);
+                if (!loop && playlist.length > 1) {
+                  playNextInQueue();
                 }
               }}
               onError={() => {
@@ -2170,33 +2354,33 @@ export default function App() {
                   type="button"
                   class="fp-icon-btn"
                   aria-label="Open media files"
-                  title="Open files (⌘O)"
-                  onClick={() => void openMediaPicker()}
+                  title="Add files to queue (⌘O)"
+                  onClick={() => void openMediaPicker(false)}
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <line x1="12" y1="5" x2="12" y2="19" />
                     <line x1="5" y1="12" x2="19" y2="12" />
                   </svg>
                 </button>
-                {(playlist.length > 1 || recentFiles.length > 0) && (
-                  <button
-                    type="button"
-                    class={`fp-icon-btn ${playlistOpen ? 'open' : ''}`}
-                    aria-label="Library and recent files"
-                    title="Recent & Playlist (R)"
-                    onClick={() => {
-                      if (!playlistOpen) {
-                        setDrawerTab(playlist.length > 1 ? 'queue' : 'recent');
-                      }
-                      setPlaylistOpen((v) => !v);
-                    }}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                      <circle cx="12" cy="12" r="9" />
-                      <polyline points="12 7 12 12 15.5 14" />
-                    </svg>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  class={`fp-icon-btn fp-queue-toggle ${playlistOpen ? 'open' : ''}`}
+                  aria-label="Queue and recent files"
+                  title="Queue & Recent (R)"
+                  onClick={() => {
+                    if (!playlistOpen) {
+                      setDrawerTab(playlist.length > 1 ? 'queue' : 'recent');
+                    }
+                    setPlaylistOpen((v) => !v);
+                  }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="4" y1="7" x2="20" y2="7" />
+                    <line x1="4" y1="12" x2="20" y2="12" />
+                    <line x1="4" y1="17" x2="14" y2="17" />
+                  </svg>
+                  {playlist.length > 1 && <span class="fp-queue-count-badge">{playlist.length}</span>}
+                </button>
               </div>
             </header>
 
@@ -2345,8 +2529,9 @@ export default function App() {
                         type="button"
                         class="fp-icon-btn"
                         aria-label="Previous file"
+                        title="Previous in queue (Shift+P)"
                         disabled={activeIndex <= 0}
-                        onClick={() => playIndex(activeIndex - 1)}
+                        onClick={playPrevInQueue}
                       >
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                           <rect x="4" y="5" width="2.5" height="14" rx="1" />
@@ -2357,8 +2542,9 @@ export default function App() {
                         type="button"
                         class="fp-icon-btn"
                         aria-label="Next file"
-                        disabled={activeIndex >= playlist.length - 1}
-                        onClick={() => playIndex(activeIndex + 1)}
+                        title="Next in queue (Shift+N)"
+                        disabled={!shuffle && activeIndex >= playlist.length - 1}
+                        onClick={playNextInQueue}
                       >
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                           <polygon points="5 5 15 12 5 19 5 5" />
@@ -2776,39 +2962,133 @@ export default function App() {
           </div>
 
           {drawerTab === 'queue' ? (
-            <div class="fp-playlist-list">
-              {playlist.map((item, idx) => (
-                <div
-                  key={item.id}
-                  class={`fp-playlist-item ${idx === activeIndex ? 'active' : ''}`}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => playIndex(idx)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') playIndex(idx);
+            <>
+              <div class="fp-queue-toolbar">
+                <button
+                  type="button"
+                  class={`fp-queue-tool-btn ${shuffle ? 'active' : ''}`}
+                  aria-pressed={shuffle}
+                  title="Shuffle queue"
+                  onClick={() => {
+                    setShuffle((prev) => {
+                      showOsd(!prev ? 'Shuffle On' : 'Shuffle Off');
+                      return !prev;
+                    });
                   }}
                 >
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div class="fp-playlist-name">{item.name}</div>
-                    <div class="fp-playlist-meta">
-                      {item.isAudioOnly ? 'Audio' : 'Video'}
-                      {item.size ? ` · ${formatBytes(item.size)}` : ''}
-                    </div>
-                  </div>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="16 3 21 3 21 8" />
+                    <line x1="4" y1="20" x2="21" y2="3" />
+                    <polyline points="21 16 21 21 16 21" />
+                    <line x1="15" y1="15" x2="21" y2="21" />
+                    <line x1="4" y1="4" x2="9" y2="9" />
+                  </svg>
+                  <span>Shuffle</span>
+                </button>
+                {playlist.length > 1 && (
                   <button
                     type="button"
-                    class="fp-remove-btn"
-                    aria-label={`Remove ${item.name}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeMediaItem(item.id);
+                    class="fp-recent-clear"
+                    onClick={clearUpcomingQueue}
+                  >
+                    Clear others
+                  </button>
+                )}
+              </div>
+              <div class="fp-playlist-list">
+                {playlist.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    draggable={playlist.length > 1}
+                    class={`fp-playlist-item ${idx === activeIndex ? 'active' : ''} ${dragQueueIdx === idx ? 'dragging' : ''} ${dragOverQueueIdx === idx && dragQueueIdx !== idx ? 'drag-over' : ''}`}
+                    role="button"
+                    tabIndex={0}
+                    onDragStart={(e) => {
+                      setDragQueueIdx(idx);
+                      if (e.dataTransfer) {
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', String(idx));
+                      }
+                    }}
+                    onDragOver={(e) => {
+                      if (dragQueueIdx === null) return;
+                      e.preventDefault();
+                      setDragOverQueueIdx(idx);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (dragQueueIdx !== null && dragQueueIdx !== idx) {
+                        moveQueueItem(dragQueueIdx, idx);
+                      }
+                      setDragQueueIdx(null);
+                      setDragOverQueueIdx(null);
+                    }}
+                    onDragEnd={() => {
+                      setDragQueueIdx(null);
+                      setDragOverQueueIdx(null);
+                    }}
+                    onClick={() => playIndex(idx)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') playIndex(idx);
                     }}
                   >
-                    ✕
-                  </button>
-                </div>
-              ))}
-            </div>
+                    <span class="fp-queue-idx" aria-hidden="true">
+                      {idx === activeIndex ? '▶' : idx + 1}
+                    </span>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div class="fp-playlist-name" title={item.name}>
+                        {item.name}
+                      </div>
+                      <div class="fp-playlist-meta">
+                        {item.isAudioOnly ? 'Audio' : 'Video'}
+                        {item.size ? ` · ${formatBytes(item.size)}` : ''}
+                      </div>
+                    </div>
+                    {playlist.length > 1 && (
+                      <div class="fp-queue-order-btns">
+                        <button
+                          type="button"
+                          class="fp-order-btn"
+                          aria-label={`Move ${item.name} up`}
+                          title="Move up"
+                          disabled={idx === 0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            moveQueueItem(idx, idx - 1);
+                          }}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          class="fp-order-btn"
+                          aria-label={`Move ${item.name} down`}
+                          title="Move down"
+                          disabled={idx === playlist.length - 1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            moveQueueItem(idx, idx + 1);
+                          }}
+                        >
+                          ↓
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      class="fp-remove-btn"
+                      aria-label={`Remove ${item.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeMediaItem(item.id);
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
           ) : (
             <div class="fp-playlist-list">
               {recentFiles.length === 0 ? (
@@ -2816,6 +3096,7 @@ export default function App() {
               ) : (
                 recentFiles.map((rec) => {
                   const isCurrent = mediaFileKey(activeItem) === rec.key;
+                  const alreadyQueued = playlist.some((i) => mediaFileKey(i) === rec.key);
                   const pct =
                     rec.duration && rec.duration > 0 && rec.lastTime
                       ? Math.max(2, Math.min(100, Math.round((rec.lastTime / rec.duration) * 100)))
@@ -2876,6 +3157,20 @@ export default function App() {
                           {metaParts.join(' · ') || formatBytes(rec.size) || 'Local media'}
                         </div>
                       </div>
+                      {!alreadyQueued && (
+                        <button
+                          type="button"
+                          class="fp-queue-add-btn"
+                          aria-label={`Add ${rec.name} to queue`}
+                          title="Add to queue"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void enqueueRecentRecord(rec);
+                          }}
+                        >
+                          +
+                        </button>
+                      )}
                       <button
                         type="button"
                         class="fp-remove-btn fp-recent-del"
