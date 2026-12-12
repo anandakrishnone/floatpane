@@ -84,73 +84,7 @@ html, body {
   user-select: text;
 }
 
-.fp-stage-track {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  will-change: transform;
-  transform: translate3d(0, 0, 0);
-}
-
-.fp-stage-track[data-swipe="prep-next"] {
-  transform: translate3d(0, 100%, 0);
-  transition: none !important;
-}
-
-.fp-stage-track[data-swipe="prep-prev"] {
-  transform: translate3d(0, -100%, 0);
-  transition: none !important;
-}
-
-.fp-stage-track[data-swipe="in"] {
-  transform: translate3d(0, 0, 0);
-  transition: transform 320ms var(--fp-ease-out);
-}
-
-.fp-swipe-ghost {
-  position: absolute;
-  inset: 0;
-  z-index: 12;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  background: #000;
-  pointer-events: none;
-  will-change: transform;
-  transform: translate3d(0, 0, 0);
-}
-
-.fp-swipe-ghost[data-state="anticipate-next"] {
-  transform: translate3d(0, -4%, 0);
-  transition: transform 180ms var(--fp-ease-out);
-}
-
-.fp-swipe-ghost[data-state="anticipate-prev"] {
-  transform: translate3d(0, 4%, 0);
-  transition: transform 180ms var(--fp-ease-out);
-}
-
-.fp-swipe-ghost[data-state="exit-next"] {
-  transform: translate3d(0, -100%, 0);
-  transition: transform 320ms var(--fp-ease-out);
-}
-
-.fp-swipe-ghost[data-state="exit-prev"] {
-  transform: translate3d(0, 100%, 0);
-  transition: transform 320ms var(--fp-ease-out);
-}
-
-.fp-swipe-ghost[data-state="bounce"] {
-  transform: translate3d(0, 0, 0);
-  transition: transform 220ms var(--fp-ease-out);
-}
-
-.fp-stage > video,
-.fp-stage-track > video {
+.fp-stage > video {
   width: 100% !important;
   height: 100% !important;
   max-width: 100% !important;
@@ -419,18 +353,6 @@ html, body {
 .fp-btn:active:not(:disabled) {
   transform: scale(0.9);
   transition-duration: 80ms;
-}
-
-.fp-btn svg {
-  transition: transform 180ms var(--fp-ease-spring);
-}
-
-.fp-btn[data-action-id="prev-short"]:active:not(:disabled) svg {
-  transform: translateY(-2.5px);
-}
-
-.fp-btn[data-action-id="next-short"]:active:not(:disabled) svg {
-  transform: translateY(2.5px);
 }
 
 .fp-btn:focus-visible {
