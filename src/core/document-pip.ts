@@ -411,263 +411,17 @@ export class DocumentPiPEngine {
     const stage = pipDoc.createElement('div');
     stage.className = 'fp-stage';
 
-    const stageTrack =
-      session.presentation === 'reparent-video' ? pipDoc.createElement('div') : null;
-    if (stageTrack) {
-      stageTrack.className = 'fp-stage-track';
-      stage.appendChild(stageTrack);
-    }
-    const mountContainer = stageTrack ?? stage;
-
     const reparentTarget = session.targetElement ?? session.video ?? null;
     let currentHandle: ReparentHandle | null = null;
     if (reparentTarget) {
       currentHandle = this.reparentNode(
         reparentTarget,
-        mountContainer,
+        stage,
         `Floating in FloatPane (${session.title})`,
       );
       this.cleanupFns.push(() => {
         currentHandle?.restore();
         currentHandle = null;
-      });
-    }
-
-    // Dual-layer ghost-frame carousel push for Shorts & Reels (zero black flash, single 60fps pass)
-    let swipeToken = 0;
-    let activeSwipeDir: 'next' | 'prev' | null = null;
-    let swipeGhost: HTMLCanvasElement | null = null;
-    let swipeCleanupFns: Array<() => void> = [];
-
-    const clearActiveSwipe = (keepTrackClean = true) => {
-      swipeToken += 1;
-      activeSwipeDir = null;
-      for (const fn of swipeCleanupFns) {
-        try {
-          fn();
-        } catch {
-          // Ignore cleanup errors
-        }
-      }
-      swipeCleanupFns = [];
-      if (swipeGhost) {
-        swipeGhost.remove();
-        swipeGhost = null;
-      }
-      if (keepTrackClean && stageTrack) {
-        delete stageTrack.dataset.swipe;
-      }
-    };
-
-    const scheduleFrame = (fn: () => void) => {
-      if (typeof pipWin.requestAnimationFrame === 'function') {
-        const id = pipWin.requestAnimationFrame(() => fn());
-        swipeCleanupFns.push(() => pipWin.cancelAnimationFrame?.(id));
-      } else {
-        const id = this.hostWin.setTimeout(fn, 16);
-        swipeCleanupFns.push(() => this.hostWin.clearTimeout(id));
-      }
-    };
-
-    const captureOutgoingGhost = (vid: HTMLVideoElement | null): HTMLCanvasElement | null => {
-      if (!vid || vid.readyState < 2 || vid.videoWidth <= 0 || vid.videoHeight <= 0) return null;
-      const maxDim = 720;
-      const scale = Math.min(1, maxDim / Math.max(vid.videoWidth, vid.videoHeight));
-      const w = Math.max(1, Math.round(vid.videoWidth * scale));
-      const h = Math.max(1, Math.round(vid.videoHeight * scale));
-      const canvas = pipDoc.createElement('canvas');
-      canvas.className = 'fp-swipe-ghost';
-      canvas.width = w;
-      canvas.height = h;
-      try {
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-        ctx.drawImage(vid, 0, 0, w, h);
-        return canvas;
-      } catch {
-        return null;
-      }
-    };
-
-    const runCarouselPush = (dir: 'next' | 'prev', token: number) => {
-      if (!stageTrack || this.closing || token !== swipeToken) return;
-      activeSwipeDir = null;
-
-      // Detach pre-push readiness listeners while preserving the ghost element for the exit slide
-      const pendingCleanups = swipeCleanupFns;
-      swipeCleanupFns = [];
-      for (const fn of pendingCleanups) {
-        try {
-          fn();
-        } catch {
-          // Ignore
-        }
-      }
-
-      const ghost = swipeGhost;
-      stageTrack.dataset.swipe = dir === 'next' ? 'prep-next' : 'prep-prev';
-      // Force layout reflow so the incoming video snaps to ±100% before animating synchronously with the ghost
-      void stageTrack.offsetHeight;
-
-      scheduleFrame(() => {
-        if (!stageTrack || this.closing || token !== swipeToken) return;
-        stageTrack.dataset.swipe = 'in';
-        if (ghost) {
-          ghost.dataset.state = dir === 'next' ? 'exit-next' : 'exit-prev';
-        }
-        const doneTimer = this.hostWin.setTimeout(() => {
-          if (token !== swipeToken) return;
-          if (swipeGhost === ghost && ghost) {
-            ghost.remove();
-            swipeGhost = null;
-          }
-          if (stageTrack.dataset.swipe === 'in') {
-            delete stageTrack.dataset.swipe;
-          }
-        }, 350);
-        swipeCleanupFns.push(() => this.hostWin.clearTimeout(doneTimer));
-      });
-    };
-
-    const waitForDecodedFrameAndPush = (
-      vid: HTMLVideoElement | null,
-      dir: 'next' | 'prev',
-      token: number,
-    ) => {
-      if (token !== swipeToken || this.closing) return;
-      if (vid && typeof vid.requestVideoFrameCallback === 'function' && !vid.paused) {
-        let pushed = false;
-        const finish = () => {
-          if (pushed || token !== swipeToken) return;
-          pushed = true;
-          runCarouselPush(dir, token);
-        };
-        const cbId = vid.requestVideoFrameCallback(finish);
-        const capTimer = this.hostWin.setTimeout(finish, 90);
-        swipeCleanupFns.push(() => {
-          vid.cancelVideoFrameCallback?.(cbId);
-          this.hostWin.clearTimeout(capTimer);
-        });
-      } else {
-        runCarouselPush(dir, token);
-      }
-    };
-
-    const bounceGhostBack = (token: number) => {
-      if (token !== swipeToken || this.closing) return;
-      activeSwipeDir = null;
-      const ghost = swipeGhost;
-      if (!ghost) {
-        clearActiveSwipe();
-        return;
-      }
-      ghost.dataset.state = 'bounce';
-      const doneTimer = this.hostWin.setTimeout(() => {
-        if (token !== swipeToken) return;
-        clearActiveSwipe();
-      }, 240);
-      swipeCleanupFns.push(() => this.hostWin.clearTimeout(doneTimer));
-    };
-
-    const beginShortSwipe = (dir: 'next' | 'prev') => {
-      if (!isShorts || !stageTrack) return;
-      clearActiveSwipe();
-
-      const token = swipeToken;
-      activeSwipeDir = dir;
-      const startPath = this.hostWin.location?.pathname ?? '';
-      const startVideo = session.video ?? null;
-      const startSrc = startVideo ? startVideo.currentSrc || startVideo.src || '' : '';
-      let sawMediaReset = false;
-      let triggered = false;
-
-      // Capture outgoing frame immediately at t=0ms so YouTube's emptied/loadstart never flashes black
-      const ghost = captureOutgoingGhost(startVideo);
-      if (ghost) {
-        swipeGhost = ghost;
-        stage.appendChild(ghost);
-        void ghost.offsetHeight;
-        scheduleFrame(() => {
-          if (token === swipeToken && swipeGhost === ghost && activeSwipeDir === dir) {
-            ghost.dataset.state = dir === 'next' ? 'anticipate-next' : 'anticipate-prev';
-          }
-        });
-      }
-
-      const tryCommit = (targetVideo: HTMLVideoElement | null, allowWhenUnchanged = false) => {
-        if (triggered || token !== swipeToken) return;
-        const curPath = this.hostWin.location?.pathname ?? '';
-        const curSrc = targetVideo ? targetVideo.currentSrc || targetVideo.src || '' : '';
-        const changed =
-          allowWhenUnchanged ||
-          sawMediaReset ||
-          (Boolean(curPath) && curPath !== startPath) ||
-          (Boolean(curSrc) && curSrc !== startSrc);
-        if (!changed) return;
-        if (targetVideo && targetVideo.readyState < 2) return;
-        triggered = true;
-        waitForDecodedFrameAndPush(targetVideo, dir, token);
-      };
-
-      const onMediaReset = () => {
-        sawMediaReset = true;
-      };
-      const onFrameReady = () => {
-        tryCommit(session.video ?? startVideo);
-      };
-
-      if (startVideo) {
-        startVideo.addEventListener('emptied', onMediaReset);
-        startVideo.addEventListener('loadstart', onMediaReset);
-        startVideo.addEventListener('loadeddata', onFrameReady);
-        startVideo.addEventListener('canplay', onFrameReady);
-        swipeCleanupFns.push(() => {
-          startVideo.removeEventListener('emptied', onMediaReset);
-          startVideo.removeEventListener('loadstart', onMediaReset);
-          startVideo.removeEventListener('loadeddata', onFrameReady);
-          startVideo.removeEventListener('canplay', onFrameReady);
-        });
-      }
-
-      const onNavFinish = () => {
-        if (triggered || token !== swipeToken) return;
-        const checkTimer = this.hostWin.setTimeout(() => {
-          tryCommit(session.video ?? startVideo);
-        }, 80);
-        swipeCleanupFns.push(() => this.hostWin.clearTimeout(checkTimer));
-      };
-      this.hostWin.addEventListener('yt-navigate-finish', onNavFinish);
-      swipeCleanupFns.push(() => this.hostWin.removeEventListener('yt-navigate-finish', onNavFinish));
-
-      // Generous fallback: YouTube's scroll takes ~550ms + ~200ms load; bounce cleanly if no next/prev exists
-      const fallbackTimer = this.hostWin.setTimeout(() => {
-        if (triggered || token !== swipeToken) return;
-        const curVideo = session.video ?? startVideo;
-        const curPath = this.hostWin.location?.pathname ?? '';
-        const curSrc = curVideo ? curVideo.currentSrc || curVideo.src || '' : '';
-        const changed =
-          sawMediaReset ||
-          (Boolean(curPath) && curPath !== startPath) ||
-          (Boolean(curSrc) && curSrc !== startSrc);
-        if (changed) {
-          triggered = true;
-          runCarouselPush(dir, token);
-        } else {
-          bounceGhostBack(token);
-        }
-      }, 1500);
-      swipeCleanupFns.push(() => this.hostWin.clearTimeout(fallbackTimer));
-    };
-
-    if (isShorts && stageTrack) {
-      const onAutoShortNav = (ev: Event) => {
-        const detail = (ev as CustomEvent<{ direction?: 'next' | 'prev' }>).detail;
-        beginShortSwipe(detail?.direction === 'prev' ? 'prev' : 'next');
-      };
-      this.hostDoc.addEventListener('floatpane:short-nav', onAutoShortNav);
-      this.cleanupFns.push(() => {
-        clearActiveSwipe();
-        this.hostDoc.removeEventListener('floatpane:short-nav', onAutoShortNav);
       });
     }
 
@@ -685,30 +439,10 @@ export class DocumentPiPEngine {
         session.targetElement = nextVideo;
         currentHandle = this.reparentNode(
           nextVideo,
-          mountContainer,
+          stage,
           `Floating in FloatPane (${session.title})`,
         );
         onVideoSwapped?.(nextVideo);
-
-        // Instagram Reels swaps to a brand-new <video> node: trigger the carousel push once its frame is ready
-        if (isShorts && stageTrack && activeSwipeDir) {
-          const dir = activeSwipeDir;
-          const token = swipeToken;
-          if (nextVideo.readyState >= 2) {
-            waitForDecodedFrameAndPush(nextVideo, dir, token);
-          } else {
-            const onReady = () => {
-              if (token !== swipeToken) return;
-              waitForDecodedFrameAndPush(nextVideo, dir, token);
-            };
-            nextVideo.addEventListener('loadeddata', onReady, { once: true });
-            nextVideo.addEventListener('canplay', onReady, { once: true });
-            swipeCleanupFns.push(() => {
-              nextVideo.removeEventListener('loadeddata', onReady);
-              nextVideo.removeEventListener('canplay', onReady);
-            });
-          }
-        }
       });
       this.cleanupFns.push(stopObserving);
     }
@@ -728,13 +462,9 @@ export class DocumentPiPEngine {
         if (now - lastWheelAt < 450) return;
         lastWheelAt = now;
         ev.preventDefault();
-        const dir: 'next' | 'prev' = ev.deltaY > 0 ? 'next' : 'prev';
-        const targetId = dir === 'next' ? 'next-short' : 'prev-short';
+        const targetId = ev.deltaY > 0 ? 'next-short' : 'prev-short';
         const act = session.actions?.().find((a) => a.id === targetId);
-        if (act) {
-          beginShortSwipe(dir);
-          void act.run();
-        }
+        if (act) void act.run();
       };
       stage.addEventListener('wheel', onWheel, { passive: false });
       this.cleanupFns.push(() => stage.removeEventListener('wheel', onWheel));
@@ -783,12 +513,6 @@ export class DocumentPiPEngine {
         onSwitchToVideoPiP,
         session.sidePanel ? toggleSidePanel : undefined,
         sidePanelToggleBtns,
-        isShorts
-          ? (action) => {
-              if (action.id === 'prev-short') beginShortSwipe('prev');
-              else if (action.id === 'next-short') beginShortSwipe('next');
-            }
-          : undefined,
       );
       dockEl = builtDock.dock;
       onVideoSwapped = builtDock.onVideoSwapped;
@@ -927,17 +651,11 @@ export class DocumentPiPEngine {
       } else if (isShorts && event.key === 'ArrowUp') {
         event.preventDefault();
         const prevAct = session.actions?.().find((a) => a.id === 'prev-short');
-        if (prevAct) {
-          beginShortSwipe('prev');
-          void prevAct.run();
-        }
+        if (prevAct) void prevAct.run();
       } else if (isShorts && event.key === 'ArrowDown') {
         event.preventDefault();
         const nextAct = session.actions?.().find((a) => a.id === 'next-short');
-        if (nextAct) {
-          beginShortSwipe('next');
-          void nextAct.run();
-        }
+        if (nextAct) void nextAct.run();
       } else if (isShorts && event.key.toLowerCase() === 'a') {
         event.preventDefault();
         const autoAct = session.actions?.().find((a) => a.id === 'auto-scroll');
@@ -973,7 +691,6 @@ export class DocumentPiPEngine {
     onSwitchToVideoPiP?: () => void,
     onToggleSidePanel?: () => void,
     sidePanelToggleBtns?: HTMLButtonElement[],
-    onBeforeAction?: (action: PiPAction) => void,
   ): {
     dock: HTMLElement;
     onVideoSwapped: (nextVideo: HTMLVideoElement) => void;
@@ -1556,17 +1273,10 @@ export class DocumentPiPEngine {
       lastActionIdsSignature = idsSig;
       actionsHost.textContent = '';
       for (const action of actions) {
-        actionsHost.appendChild(
-          this.createActionButton(
-            pipDoc,
-            action,
-            () => {
-              lastActionsSignature = '';
-              renderAdapterActions();
-            },
-            onBeforeAction,
-          ),
-        );
+        actionsHost.appendChild(this.createActionButton(pipDoc, action, () => {
+          lastActionsSignature = '';
+          renderAdapterActions();
+        }));
       }
     };
     renderAdapterActions();
@@ -1901,7 +1611,6 @@ export class DocumentPiPEngine {
     pipDoc: Document,
     action: PiPAction,
     afterRun: () => void,
-    onBeforeAction?: (action: PiPAction) => void,
   ): HTMLButtonElement {
     const btn = pipDoc.createElement('button');
     btn.type = 'button';
@@ -1951,7 +1660,6 @@ export class DocumentPiPEngine {
     if (action.active && !visual.pill) btn.dataset.active = 'true';
     if (action.danger) btn.dataset.danger = 'true';
     btn.addEventListener('click', async () => {
-      onBeforeAction?.(action);
       await action.run();
       afterRun();
     });
