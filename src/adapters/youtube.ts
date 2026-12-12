@@ -76,7 +76,7 @@ export const youtubeAdapter: SiteAdapter = {
   id: 'youtube',
   name: 'YouTube',
   category: 'video',
-  description: 'Chapters jump list, ±10s seek, playback speed, synced captions, playlist controls, and live chat drawer.',
+  description: 'Frameless 0px PiP with playlist controls, Live DVR rewind, and Live Chat or Comments pop-out.',
   priority: 80,
 
   matches(url: URL): boolean {
@@ -213,7 +213,7 @@ export const youtubeAdapter: SiteAdapter = {
 
     return {
       adapterId: 'youtube',
-      presentation: 'reparent-video',
+      presentation: 'video-pip-only',
       title,
       targetElement: video,
       video,
