@@ -479,8 +479,14 @@ describe('DocumentPiPEngine', () => {
     engine.close();
   });
 
-  it('animates Shorts vertical swipe transitions on up/down click and bounces back when unchanged', async () => {
+  it('animates Shorts dual-layer ghost-frame carousel push only after loadeddata and bounces back when unchanged', async () => {
     vi.useFakeTimers();
+    const drawImage = vi.fn();
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = vi.fn(
+      () => ({ drawImage }) as unknown as CanvasRenderingContext2D,
+    ) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+
     try {
       const { mockWin, pipDoc } = createMockPiPWindow();
       Object.defineProperty(window, 'documentPictureInPicture', {
@@ -492,7 +498,13 @@ describe('DocumentPiPEngine', () => {
 
       const video = document.createElement('video');
       video.src = 'https://example.com/short-1.mp4';
-      Object.defineProperty(video, 'readyState', { value: 4, configurable: true });
+      let readyState = 4;
+      Object.defineProperty(video, 'readyState', {
+        get: () => readyState,
+        configurable: true,
+      });
+      Object.defineProperty(video, 'videoWidth', { value: 1080, configurable: true });
+      Object.defineProperty(video, 'videoHeight', { value: 1920, configurable: true });
       document.body.appendChild(video);
 
       const engine = new DocumentPiPEngine(window, document);
@@ -509,7 +521,7 @@ describe('DocumentPiPEngine', () => {
               label: 'Previous',
               icon: '↑',
               run: () => {
-                // Intentionally leave src unchanged to test rubber-band bounce-back at top of feed
+                // Intentionally unchanged to test clean bounce-back at top of feed
               },
             },
             {
@@ -517,7 +529,17 @@ describe('DocumentPiPEngine', () => {
               label: 'Next',
               icon: '↓',
               run: () => {
-                video.src = 'https://example.com/short-2.mp4';
+                // Simulate YouTube Shorts 550ms scroll -> emptied (rs=0) -> 730ms loadeddata (rs=4)
+                window.setTimeout(() => {
+                  readyState = 0;
+                  video.dispatchEvent(new Event('emptied'));
+                  video.src = 'https://example.com/short-2.mp4';
+                  video.dispatchEvent(new Event('loadstart'));
+                }, 550);
+                window.setTimeout(() => {
+                  readyState = 4;
+                  video.dispatchEvent(new Event('loadeddata'));
+                }, 730);
               },
             },
           ],
@@ -529,30 +551,47 @@ describe('DocumentPiPEngine', () => {
       const track = pipDoc.querySelector<HTMLElement>('.fp-stage-track');
       expect(track).not.toBeNull();
 
-      // Clicking Next immediately initiates the upward outbound glide
+      // Clicking Next immediately freezes outgoing frame onto ghost canvas and anticipates smoothly
       const nextBtn = pipDoc.querySelector<HTMLButtonElement>('button[data-action-id="next-short"]');
       nextBtn!.click();
-      expect(track?.dataset.swipe).toBe('out-next');
+      expect(drawImage).toHaveBeenCalledTimes(1);
+      const ghost = pipDoc.querySelector<HTMLCanvasElement>('.fp-swipe-ghost');
+      expect(ghost).not.toBeNull();
+      vi.advanceTimersByTime(20);
+      expect(ghost?.dataset.state).toBe('anticipate-next');
 
-      // Once outbound glide finishes and the new Short src is ready, it glides in and settles
-      vi.advanceTimersByTime(160);
+      // At 600ms (video emptied, rs=0): ghost STILL masks the blank video (zero black flash!)
+      vi.advanceTimersByTime(580);
+      expect(track?.dataset.swipe).toBeUndefined();
+      expect(pipDoc.querySelector('.fp-swipe-ghost')).toBe(ghost);
+
+      // At 730ms (loadeddata with rs=4): incoming track snaps to +100%, then both push together
+      vi.advanceTimersByTime(140);
       expect(track?.dataset.swipe).toBe('prep-next');
       vi.advanceTimersByTime(20);
       expect(track?.dataset.swipe).toBe('in');
-      vi.advanceTimersByTime(350);
+      expect(ghost?.dataset.state).toBe('exit-next');
+
+      // After 350ms push settles: ghost is removed cleanly and track returns to rest
+      vi.advanceTimersByTime(360);
+      expect(pipDoc.querySelector('.fp-swipe-ghost')).toBeNull();
       expect(track?.dataset.swipe).toBeUndefined();
 
-      // Clicking Previous with no previous Short starts out-prev and smoothly springs back instead of staying stuck
+      // Clicking Previous at top of feed (nothing changes): anticipates then gently bounces back
       const prevBtn = pipDoc.querySelector<HTMLButtonElement>('button[data-action-id="prev-short"]');
       prevBtn!.click();
-      expect(track?.dataset.swipe).toBe('out-prev');
-      vi.advanceTimersByTime(620);
-      expect(track?.dataset.swipe).toBe('in');
-      vi.advanceTimersByTime(350);
-      expect(track?.dataset.swipe).toBeUndefined();
+      const prevGhost = pipDoc.querySelector<HTMLCanvasElement>('.fp-swipe-ghost');
+      expect(prevGhost).not.toBeNull();
+      vi.advanceTimersByTime(20);
+      expect(prevGhost?.dataset.state).toBe('anticipate-prev');
+      vi.advanceTimersByTime(1500);
+      expect(prevGhost?.dataset.state).toBe('bounce');
+      vi.advanceTimersByTime(260);
+      expect(pipDoc.querySelector('.fp-swipe-ghost')).toBeNull();
 
       engine.close();
     } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext;
       vi.useRealTimers();
     }
   });
