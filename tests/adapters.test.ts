@@ -70,6 +70,7 @@ describe('Site Adapters', () => {
 
     const session = youtubeAdapter.createSession(createCtx('https://www.youtube.com/watch?v=1'));
     expect(session).not.toBeNull();
+    expect(session?.presentation).toBe('video-pip-only');
     expect(session?.title).toBe('Building FloatPane');
     expect(session?.sidePanel?.label).toBe('Live Chat');
 
