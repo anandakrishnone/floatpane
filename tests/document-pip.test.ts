@@ -478,4 +478,82 @@ describe('DocumentPiPEngine', () => {
 
     engine.close();
   });
+
+  it('animates Shorts vertical swipe transitions on up/down click and bounces back when unchanged', async () => {
+    vi.useFakeTimers();
+    try {
+      const { mockWin, pipDoc } = createMockPiPWindow();
+      Object.defineProperty(window, 'documentPictureInPicture', {
+        configurable: true,
+        value: {
+          requestWindow: vi.fn().mockResolvedValue(mockWin),
+        },
+      });
+
+      const video = document.createElement('video');
+      video.src = 'https://example.com/short-1.mp4';
+      Object.defineProperty(video, 'readyState', { value: 4, configurable: true });
+      document.body.appendChild(video);
+
+      const engine = new DocumentPiPEngine(window, document);
+      await engine.open({
+        session: {
+          adapterId: 'shorts',
+          presentation: 'reparent-video',
+          title: 'Swipe Short',
+          targetElement: video,
+          video,
+          actions: () => [
+            {
+              id: 'prev-short',
+              label: 'Previous',
+              icon: '↑',
+              run: () => {
+                // Intentionally leave src unchanged to test rubber-band bounce-back at top of feed
+              },
+            },
+            {
+              id: 'next-short',
+              label: 'Next',
+              icon: '↓',
+              run: () => {
+                video.src = 'https://example.com/short-2.mp4';
+              },
+            },
+          ],
+        },
+        settings: DEFAULT_SETTINGS,
+        sizeKey: 'shorts:reparent-video',
+      });
+
+      const track = pipDoc.querySelector<HTMLElement>('.fp-stage-track');
+      expect(track).not.toBeNull();
+
+      // Clicking Next immediately initiates the upward outbound glide
+      const nextBtn = pipDoc.querySelector<HTMLButtonElement>('button[data-action-id="next-short"]');
+      nextBtn!.click();
+      expect(track?.dataset.swipe).toBe('out-next');
+
+      // Once outbound glide finishes and the new Short src is ready, it glides in and settles
+      vi.advanceTimersByTime(160);
+      expect(track?.dataset.swipe).toBe('prep-next');
+      vi.advanceTimersByTime(20);
+      expect(track?.dataset.swipe).toBe('in');
+      vi.advanceTimersByTime(350);
+      expect(track?.dataset.swipe).toBeUndefined();
+
+      // Clicking Previous with no previous Short starts out-prev and smoothly springs back instead of staying stuck
+      const prevBtn = pipDoc.querySelector<HTMLButtonElement>('button[data-action-id="prev-short"]');
+      prevBtn!.click();
+      expect(track?.dataset.swipe).toBe('out-prev');
+      vi.advanceTimersByTime(620);
+      expect(track?.dataset.swipe).toBe('in');
+      vi.advanceTimersByTime(350);
+      expect(track?.dataset.swipe).toBeUndefined();
+
+      engine.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
