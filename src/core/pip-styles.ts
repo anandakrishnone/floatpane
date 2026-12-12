@@ -85,45 +85,68 @@ html, body {
 }
 
 .fp-stage-track {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  will-change: transform, opacity;
-  transform: translate3d(0, 0, 0) scale(1);
-  opacity: 1;
-  transition: transform 280ms var(--fp-ease-out), opacity 220ms var(--fp-ease-out);
-}
-
-.fp-stage-track[data-swipe="out-next"] {
-  transform: translate3d(0, -18%, 0) scale(0.95);
-  opacity: 0.16;
-  transition: transform 170ms cubic-bezier(0.32, 0, 0.67, 0), opacity 150ms ease-out;
-}
-
-.fp-stage-track[data-swipe="out-prev"] {
-  transform: translate3d(0, 18%, 0) scale(0.95);
-  opacity: 0.16;
-  transition: transform 170ms cubic-bezier(0.32, 0, 0.67, 0), opacity 150ms ease-out;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
 }
 
 .fp-stage-track[data-swipe="prep-next"] {
-  transform: translate3d(0, 22%, 0) scale(0.97);
-  opacity: 0;
+  transform: translate3d(0, 100%, 0);
   transition: none !important;
 }
 
 .fp-stage-track[data-swipe="prep-prev"] {
-  transform: translate3d(0, -22%, 0) scale(0.97);
-  opacity: 0;
+  transform: translate3d(0, -100%, 0);
   transition: none !important;
 }
 
 .fp-stage-track[data-swipe="in"] {
-  transform: translate3d(0, 0, 0) scale(1);
-  opacity: 1;
-  transition: transform 320ms var(--fp-ease-out), opacity 240ms var(--fp-ease-out);
+  transform: translate3d(0, 0, 0);
+  transition: transform 320ms var(--fp-ease-out);
+}
+
+.fp-swipe-ghost {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  pointer-events: none;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.fp-swipe-ghost[data-state="anticipate-next"] {
+  transform: translate3d(0, -4%, 0);
+  transition: transform 180ms var(--fp-ease-out);
+}
+
+.fp-swipe-ghost[data-state="anticipate-prev"] {
+  transform: translate3d(0, 4%, 0);
+  transition: transform 180ms var(--fp-ease-out);
+}
+
+.fp-swipe-ghost[data-state="exit-next"] {
+  transform: translate3d(0, -100%, 0);
+  transition: transform 320ms var(--fp-ease-out);
+}
+
+.fp-swipe-ghost[data-state="exit-prev"] {
+  transform: translate3d(0, 100%, 0);
+  transition: transform 320ms var(--fp-ease-out);
+}
+
+.fp-swipe-ghost[data-state="bounce"] {
+  transform: translate3d(0, 0, 0);
+  transition: transform 220ms var(--fp-ease-out);
 }
 
 .fp-stage > video,
