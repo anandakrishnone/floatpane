@@ -655,6 +655,12 @@ export class DocumentPiPEngine {
         if (autoAct) {
           void Promise.resolve(autoAct.run()).then(() => refreshDockActions?.());
         }
+      } else if (!isShorts && event.key.toLowerCase() === 'c') {
+        const ccAct = session.actions?.().find((a) => a.id === 'captions');
+        if (ccAct) {
+          event.preventDefault();
+          void Promise.resolve(ccAct.run()).then(() => refreshDockActions?.());
+        }
       } else if (event.key === 'ArrowUp') {
         event.preventDefault();
         this.performVolumeDelta(session, 0.05);
@@ -1040,6 +1046,12 @@ export class DocumentPiPEngine {
 
     ccBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      const tracks = resolveTrackOptions();
+      if (tracks.length === 1 && tracks[0]) {
+        selectTrackOption(tracks[0].active ? null : tracks[0].id);
+        if (ccMenu) ccMenu.hidden = true;
+        return;
+      }
       if (ccMenu) ccMenu.hidden = !ccMenu.hidden;
     });
 
@@ -1277,8 +1289,8 @@ export class DocumentPiPEngine {
       rightGroup.appendChild(chatBtn);
     }
 
-    // 1-click Frameless / DRM-Safe Native Video PiP switch
-    if (video && onSwitchToVideoPiP) {
+    // 1-click Frameless / DRM-Safe Native Video PiP switch (omitted on Shorts/Reels for clean 5-control portrait dock)
+    if (video && onSwitchToVideoPiP && !isShorts) {
       const framelessBtn = pipDoc.createElement('button');
       framelessBtn.type = 'button';
       framelessBtn.className = 'fp-btn';
