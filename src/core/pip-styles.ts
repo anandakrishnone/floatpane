@@ -543,16 +543,37 @@ html, body {
 
 /* Purpose-built Portrait Shorts & Reels Dock + Animated Monochrome Auto-Scroll Switch */
 .fp-dock-shorts {
-  padding: 26px 12px 10px;
-  gap: 7px;
+  padding: 26px 10px 10px;
+  gap: 6px;
 }
 
 .fp-dock-shorts .fp-controls-row {
-  gap: 8px;
+  gap: 6px;
 }
 
 .fp-dock-shorts .fp-controls-group {
-  gap: 4px;
+  gap: 3px;
+}
+
+.fp-dock-shorts .fp-vol-wrap:hover .fp-vol-slider,
+.fp-dock-shorts .fp-vol-wrap:focus-within .fp-vol-slider {
+  width: 52px;
+}
+
+.fp-dock-shorts .fp-vol-pct {
+  display: none;
+}
+
+@media (max-width: 300px) {
+  .fp-dock-shorts .fp-vol-wrap:hover .fp-vol-slider,
+  .fp-dock-shorts .fp-vol-wrap:focus-within .fp-vol-slider {
+    width: 38px;
+  }
+
+  .fp-dock-shorts .fp-auto-switch {
+    gap: 5px;
+    padding: 0 6px 0 8px;
+  }
 }
 
 .fp-auto-switch {
