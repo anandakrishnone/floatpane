@@ -107,6 +107,7 @@ export class DocumentPiPEngine {
   private activeSession: AdapterSession | null = null;
   private cleanupFns: Array<() => void> = [];
   private closing = false;
+  private lastNonZeroVolume = 1;
 
   constructor(
     private readonly hostWin: Window = window,
@@ -641,6 +642,12 @@ export class DocumentPiPEngine {
       } else if (event.key.toLowerCase() === 'm') {
         event.preventDefault();
         this.performToggleMute(session);
+      } else if (isShorts && event.shiftKey && event.key === 'ArrowUp') {
+        event.preventDefault();
+        this.performVolumeDelta(session, 0.05);
+      } else if (isShorts && event.shiftKey && event.key === 'ArrowDown') {
+        event.preventDefault();
+        this.performVolumeDelta(session, -0.05);
       } else if (isShorts && event.key === 'ArrowUp') {
         event.preventDefault();
         const prevAct = session.actions?.().find((a) => a.id === 'prev-short');
@@ -655,9 +662,9 @@ export class DocumentPiPEngine {
         if (autoAct) {
           void Promise.resolve(autoAct.run()).then(() => refreshDockActions?.());
         }
-      } else if (!isShorts && event.key.toLowerCase() === 'c') {
+      } else if (event.key.toLowerCase() === 'c') {
         const ccAct = session.actions?.().find((a) => a.id === 'captions');
-        if (ccAct) {
+        if (ccAct && !ccAct.disabled) {
           event.preventDefault();
           void Promise.resolve(ccAct.run()).then(() => refreshDockActions?.());
         }
@@ -938,6 +945,7 @@ export class DocumentPiPEngine {
         if (volSlider) {
           volSlider.value = String(muted ? 0 : level);
           volSlider.dataset.boost = level > 1.001 ? 'true' : 'false';
+          volSlider.title = `Volume ${Math.round((muted ? 0 : level) * 100)}%`;
         }
         if (volPctEl) {
           volPctEl.textContent = `${Math.round((muted ? 0 : level) * 100)}%`;
@@ -949,45 +957,54 @@ export class DocumentPiPEngine {
       muteBtn.type = 'button';
       muteBtn.className = 'fp-btn';
       muteBtn.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute');
-      muteBtn.title = isShorts ? 'Mute / Unmute (M)' : 'Mute / Unmute (M) · Drag slider or ↑/↓ for volume';
+      muteBtn.title = isShorts
+        ? 'Mute / Unmute (M) · Drag slider or scroll here for volume'
+        : 'Mute / Unmute (M) · Drag slider or ↑/↓ for volume';
       setButtonIcon(pipDoc, muteBtn, video.muted ? 'muted' : 'volume');
       muteBtn.addEventListener('click', () => {
         this.performToggleMute(session);
         syncVolumeUI();
       });
 
-      if (isShorts) {
+      const volWrap = pipDoc.createElement('div');
+      volWrap.className = 'fp-vol-wrap';
+
+      volSlider = pipDoc.createElement('input');
+      volSlider.type = 'range';
+      volSlider.className = 'fp-vol-slider';
+      volSlider.min = '0';
+      volSlider.max = String(maxVol);
+      volSlider.step = '0.05';
+      volSlider.value = String(getEffectiveVolume());
+      volSlider.setAttribute('aria-label', 'Volume');
+
+      volPctEl = pipDoc.createElement('span');
+      volPctEl.className = 'fp-vol-pct';
+
+      const onSliderChange = () => {
+        const next = Number(volSlider?.value ?? 1);
+        this.performSetVolume(session, next);
         syncVolumeUI();
-        leftGroup.appendChild(muteBtn);
-      } else {
-        const volWrap = pipDoc.createElement('div');
-        volWrap.className = 'fp-vol-wrap';
+      };
+      volSlider.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+      volSlider.addEventListener('input', onSliderChange);
+      volSlider.addEventListener('change', onSliderChange);
 
-        volSlider = pipDoc.createElement('input');
-        volSlider.type = 'range';
-        volSlider.className = 'fp-vol-slider';
-        volSlider.min = '0';
-        volSlider.max = String(maxVol);
-        volSlider.step = '0.05';
-        volSlider.value = String(getEffectiveVolume());
-        volSlider.setAttribute('aria-label', 'Volume');
-
-        volPctEl = pipDoc.createElement('span');
-        volPctEl.className = 'fp-vol-pct';
-
-        const onSliderChange = () => {
-          const next = Number(volSlider?.value ?? 1);
-          this.performSetVolume(session, next);
+      volWrap.addEventListener(
+        'wheel',
+        (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const delta = ev.deltaY < 0 ? 0.05 : -0.05;
+          this.performVolumeDelta(session, delta);
           syncVolumeUI();
-        };
-        volSlider.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-        volSlider.addEventListener('input', onSliderChange);
-        volSlider.addEventListener('change', onSliderChange);
+        },
+        { passive: false },
+      );
 
-        syncVolumeUI();
-        volWrap.append(muteBtn, volSlider, volPctEl);
-        leftGroup.appendChild(volWrap);
-      }
+      syncVolumeUI();
+      volWrap.append(muteBtn, volSlider, volPctEl);
+      leftGroup.appendChild(volWrap);
     }
 
     // Adapter-specific action buttons (diffed so hover/focus never flickers)
@@ -1236,6 +1253,13 @@ export class DocumentPiPEngine {
             el.title = action.title ?? action.label;
             el.setAttribute('aria-label', action.title ?? action.label);
             el.disabled = Boolean(action.disabled);
+          } else if (el && action.id === 'captions') {
+            const on = Boolean(action.active);
+            el.dataset.active = on ? 'true' : 'false';
+            el.setAttribute('aria-pressed', on ? 'true' : 'false');
+            el.title = action.title ?? action.label;
+            el.setAttribute('aria-label', action.title ?? action.label);
+            el.disabled = Boolean(action.disabled);
           } else if (el && (action.id === 'prev-short' || action.id === 'next-short')) {
             el.disabled = Boolean(action.disabled);
           } else {
@@ -1334,6 +1358,7 @@ export class DocumentPiPEngine {
         if (volSlider && pipDoc.activeElement !== volSlider) {
           volSlider.value = String(isMuted ? 0 : level);
           volSlider.dataset.boost = level > 1.001 ? 'true' : 'false';
+          volSlider.title = `Volume ${Math.round((isMuted ? 0 : level) * 100)}%`;
         }
         if (volPctEl) {
           volPctEl.textContent = `${Math.round((isMuted ? 0 : level) * 100)}%`;
@@ -1629,6 +1654,9 @@ export class DocumentPiPEngine {
       btn.textContent = action.label || action.icon || action.id;
     }
 
+    if (action.id === 'captions') {
+      btn.setAttribute('aria-pressed', action.active ? 'true' : 'false');
+    }
     if (action.active && !visual.pill) btn.dataset.active = 'true';
     if (action.danger) btn.dataset.danger = 'true';
     btn.addEventListener('click', async () => {
@@ -1681,13 +1709,27 @@ export class DocumentPiPEngine {
       return;
     }
     if (session.video) {
-      session.video.muted = !session.video.muted;
+      const currentlyMuted = session.video.muted || session.video.volume <= 0.001;
+      if (currentlyMuted) {
+        session.video.muted = false;
+        if (session.video.volume <= 0.001) {
+          session.video.volume = Math.min(1, Math.max(0.1, this.lastNonZeroVolume || 0.8));
+        }
+      } else {
+        if (session.video.volume > 0.01) {
+          this.lastNonZeroVolume = session.video.volume;
+        }
+        session.video.muted = true;
+      }
     }
   }
 
   private performSetVolume(session: AdapterSession, level: number): void {
     const maxVol = session.maxVolume ?? 1;
     const clamped = Math.max(0, Math.min(maxVol, Number.isFinite(level) ? level : 1));
+    if (clamped > 0.01) {
+      this.lastNonZeroVolume = clamped;
+    }
     if (session.setVolume) {
       session.setVolume(clamped);
       return;
