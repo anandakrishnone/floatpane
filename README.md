@@ -100,8 +100,8 @@ Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, a
 
 | Site Group | Automatic Behavior |
 | :--- | :--- |
-| **YouTube** | Frameless 0px native Video PiP with Live DVR rewind/forward, playlist prev/next controls, Auto-PiP on tab switch, and separate Live Chat or Comments pop-out presets. |
-| **YouTube Shorts &amp; Instagram Reels** | Frameless 0px vertical native Video PiP with MediaSession prev/next navigation, seamless multi-video Reel swap, plus an auto-detected on-page floating pill (docked inside YouTube's masthead beside `+ Create` and in Instagram's open top-right corner) with a one-click Auto-Scroll switch. |
+| **YouTube** | Custom FloatPane PiP with hover volume slider, single `CC` caption toggle (`C`), mirrored live captions, chapter scrubber, speed presets, Skip Ad, playlist prev/next, and Live Chat or Comments pop-out (zero Chrome Live Caption popup). |
+| **YouTube Shorts &amp; Instagram Reels** | Auto-detected on-page floating pill (docked inside YouTube's masthead beside `+ Create` and in Instagram's open top-right corner) plus custom 9:16 portrait PiP with expandable volume slider (drag, scroll, or `Shift+↑/↓`), clean `↑`/`↓` arrows, single YouTube Shorts `CC` toggle with mirrored captions, animated in-window Auto-Scroll switch, and zero Live Caption clutter. |
 | **Netflix, Prime Video, JioHotstar &amp; ZEE5** | DRM-safe frameless playback by default, exact provider detection (`netflix.com`, `primevideo.com`, `jiohotstar.com`, `hotstar.com`, `jiocinema.com`, `zee5.com`), toggleable Document PiP with live mirrored subtitles, Skip Intro, and Next Episode controls. |
 | **Google Meet, Zoom Web &amp; Teams** | Floating call video with live Mic, Camera, Raise Hand, and Leave Call bindings. |
 | **Twitch &amp; Kick** | Floating live stream paired with a toggleable Live Chat side drawer and Clip action. |
@@ -181,7 +181,7 @@ pnpm install        # Install dependencies and prepare WXT types
 pnpm dev            # Chrome / Chromium dev build with HMR
 pnpm dev:firefox    # Firefox dev build
 pnpm compile        # Strict TypeScript check (tsc --noEmit)
-pnpm test           # Run 17 Vitest unit & component suites (91 tests)
+pnpm test           # Run 17 Vitest unit & component suites (92 tests)
 pnpm build          # Production Chrome MV3 bundle (.output/chrome-mv3)
 pnpm build:firefox  # Production Firefox MV2 bundle (.output/firefox-mv2)
 pnpm zip            # Package Chrome Web Store submission ZIP
