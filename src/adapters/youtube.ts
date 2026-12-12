@@ -76,7 +76,7 @@ export const youtubeAdapter: SiteAdapter = {
   id: 'youtube',
   name: 'YouTube',
   category: 'video',
-  description: 'Frameless 0px PiP with playlist controls, Live DVR rewind, and Live Chat or Comments pop-out.',
+  description: 'Custom FloatPane PiP with single CC toggle, mirrored captions, volume slider, chapters, speed presets, playlist controls, and Live Chat or Comments pop-out.',
   priority: 80,
 
   matches(url: URL): boolean {
@@ -189,21 +189,30 @@ export const youtubeAdapter: SiteAdapter = {
         });
       }
 
-      const ccBtn = doc.querySelector<HTMLElement>('.ytp-subtitles-button');
+      const ccBtn = queryFirst<HTMLElement>(doc, [
+        '#movie_player .ytp-subtitles-button',
+        '.ytp-subtitles-button',
+      ]);
       if (
         ccBtn &&
         ccBtn.style.display !== 'none' &&
-        ccBtn.getAttribute('aria-disabled') !== 'true' &&
         !isElementHidden(ccBtn, win)
       ) {
+        const ccUnavailable =
+          Boolean((ccBtn as HTMLButtonElement).disabled) ||
+          ccBtn.getAttribute('aria-disabled') === 'true' ||
+          /unavailable/i.test(ccBtn.getAttribute('aria-label') ?? ccBtn.getAttribute('title') ?? '');
         actions.push({
           id: 'captions',
           label: 'CC',
           icon: '',
-          active: isButtonActive(ccBtn),
-          title: 'Toggle YouTube captions (C)',
+          active: !ccUnavailable && isButtonActive(ccBtn),
+          disabled: ccUnavailable,
+          title: ccUnavailable ? 'No captions available for this video' : 'Toggle YouTube captions (C)',
           run: () => {
-            safeClick(ccBtn);
+            if (!ccUnavailable) {
+              safeClick(ccBtn);
+            }
           },
         });
       }
@@ -213,7 +222,7 @@ export const youtubeAdapter: SiteAdapter = {
 
     return {
       adapterId: 'youtube',
-      presentation: 'video-pip-only',
+      presentation: 'reparent-video',
       title,
       targetElement: video,
       video,
