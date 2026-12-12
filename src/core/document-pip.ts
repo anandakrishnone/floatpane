@@ -433,143 +433,241 @@ export class DocumentPiPEngine {
       });
     }
 
-    // Smooth vertical swipe transition state for Shorts & Reels (click ↑/↓, keys, wheel, or Auto-Scroll)
-    let swipeDir: 'next' | 'prev' | null = null;
-    let swipeStartedAt = 0;
-    let swipeStartPath = '';
-    let swipeStartSrc = '';
-    let swipeFallbackTimer: number | null = null;
-    let swipeCheckTimer: number | null = null;
-    let swipeEnterTimer: number | null = null;
-    let swipeResetTimer: number | null = null;
-    let lastKnownShortPath = this.hostWin.location?.pathname ?? '';
+    // Dual-layer ghost-frame carousel push for Shorts & Reels (zero black flash, single 60fps pass)
+    let swipeToken = 0;
+    let activeSwipeDir: 'next' | 'prev' | null = null;
+    let swipeGhost: HTMLCanvasElement | null = null;
+    let swipeCleanupFns: Array<() => void> = [];
 
-    const clearSwipeTimers = () => {
-      if (swipeFallbackTimer !== null) {
-        this.hostWin.clearTimeout(swipeFallbackTimer);
-        swipeFallbackTimer = null;
+    const clearActiveSwipe = (keepTrackClean = true) => {
+      swipeToken += 1;
+      activeSwipeDir = null;
+      for (const fn of swipeCleanupFns) {
+        try {
+          fn();
+        } catch {
+          // Ignore cleanup errors
+        }
       }
-      if (swipeCheckTimer !== null) {
-        this.hostWin.clearInterval(swipeCheckTimer);
-        swipeCheckTimer = null;
+      swipeCleanupFns = [];
+      if (swipeGhost) {
+        swipeGhost.remove();
+        swipeGhost = null;
       }
-      if (swipeEnterTimer !== null) {
-        this.hostWin.clearTimeout(swipeEnterTimer);
-        swipeEnterTimer = null;
-      }
-      if (swipeResetTimer !== null) {
-        this.hostWin.clearTimeout(swipeResetTimer);
-        swipeResetTimer = null;
+      if (keepTrackClean && stageTrack) {
+        delete stageTrack.dataset.swipe;
       }
     };
 
-    const animateShortEnter = (dir: 'next' | 'prev') => {
-      if (!stageTrack) return;
-      clearSwipeTimers();
-      swipeDir = null;
-      lastKnownShortPath = this.hostWin.location?.pathname ?? lastKnownShortPath;
+    const scheduleFrame = (fn: () => void) => {
+      if (typeof pipWin.requestAnimationFrame === 'function') {
+        const id = pipWin.requestAnimationFrame(() => fn());
+        swipeCleanupFns.push(() => pipWin.cancelAnimationFrame?.(id));
+      } else {
+        const id = this.hostWin.setTimeout(fn, 16);
+        swipeCleanupFns.push(() => this.hostWin.clearTimeout(id));
+      }
+    };
+
+    const captureOutgoingGhost = (vid: HTMLVideoElement | null): HTMLCanvasElement | null => {
+      if (!vid || vid.readyState < 2 || vid.videoWidth <= 0 || vid.videoHeight <= 0) return null;
+      const maxDim = 720;
+      const scale = Math.min(1, maxDim / Math.max(vid.videoWidth, vid.videoHeight));
+      const w = Math.max(1, Math.round(vid.videoWidth * scale));
+      const h = Math.max(1, Math.round(vid.videoHeight * scale));
+      const canvas = pipDoc.createElement('canvas');
+      canvas.className = 'fp-swipe-ghost';
+      canvas.width = w;
+      canvas.height = h;
+      try {
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(vid, 0, 0, w, h);
+        return canvas;
+      } catch {
+        return null;
+      }
+    };
+
+    const runCarouselPush = (dir: 'next' | 'prev', token: number) => {
+      if (!stageTrack || this.closing || token !== swipeToken) return;
+      activeSwipeDir = null;
+
+      // Detach pre-push readiness listeners while preserving the ghost element for the exit slide
+      const pendingCleanups = swipeCleanupFns;
+      swipeCleanupFns = [];
+      for (const fn of pendingCleanups) {
+        try {
+          fn();
+        } catch {
+          // Ignore
+        }
+      }
+
+      const ghost = swipeGhost;
       stageTrack.dataset.swipe = dir === 'next' ? 'prep-next' : 'prep-prev';
-      // Force layout reflow so the entering transform snaps cleanly before animating to rest
+      // Force layout reflow so the incoming video snaps to ±100% before animating synchronously with the ghost
       void stageTrack.offsetHeight;
-      const runIn = () => {
-        if (!stageTrack || this.closing) return;
+
+      scheduleFrame(() => {
+        if (!stageTrack || this.closing || token !== swipeToken) return;
         stageTrack.dataset.swipe = 'in';
-        swipeResetTimer = this.hostWin.setTimeout(() => {
-          swipeResetTimer = null;
+        if (ghost) {
+          ghost.dataset.state = dir === 'next' ? 'exit-next' : 'exit-prev';
+        }
+        const doneTimer = this.hostWin.setTimeout(() => {
+          if (token !== swipeToken) return;
+          if (swipeGhost === ghost && ghost) {
+            ghost.remove();
+            swipeGhost = null;
+          }
           if (stageTrack.dataset.swipe === 'in') {
             delete stageTrack.dataset.swipe;
           }
-        }, 340);
-      };
-      if (typeof pipWin.requestAnimationFrame === 'function') {
-        pipWin.requestAnimationFrame(() => runIn());
+        }, 350);
+        swipeCleanupFns.push(() => this.hostWin.clearTimeout(doneTimer));
+      });
+    };
+
+    const waitForDecodedFrameAndPush = (
+      vid: HTMLVideoElement | null,
+      dir: 'next' | 'prev',
+      token: number,
+    ) => {
+      if (token !== swipeToken || this.closing) return;
+      if (vid && typeof vid.requestVideoFrameCallback === 'function' && !vid.paused) {
+        let pushed = false;
+        const finish = () => {
+          if (pushed || token !== swipeToken) return;
+          pushed = true;
+          runCarouselPush(dir, token);
+        };
+        const cbId = vid.requestVideoFrameCallback(finish);
+        const capTimer = this.hostWin.setTimeout(finish, 90);
+        swipeCleanupFns.push(() => {
+          vid.cancelVideoFrameCallback?.(cbId);
+          this.hostWin.clearTimeout(capTimer);
+        });
       } else {
-        swipeEnterTimer = this.hostWin.setTimeout(runIn, 16);
+        runCarouselPush(dir, token);
       }
     };
 
-    const bounceShortBack = () => {
-      if (!stageTrack) return;
-      clearSwipeTimers();
-      swipeDir = null;
-      stageTrack.dataset.swipe = 'in';
-      swipeResetTimer = this.hostWin.setTimeout(() => {
-        swipeResetTimer = null;
-        if (stageTrack.dataset.swipe === 'in') {
-          delete stageTrack.dataset.swipe;
-        }
-      }, 340);
-    };
-
-    const hasShortChanged = () => {
-      const curPath = this.hostWin.location?.pathname ?? '';
-      const curSrc = session.video ? session.video.currentSrc || session.video.src || '' : '';
-      return (
-        (Boolean(curPath) && curPath !== swipeStartPath) ||
-        (Boolean(curSrc) && curSrc !== swipeStartSrc)
-      );
+    const bounceGhostBack = (token: number) => {
+      if (token !== swipeToken || this.closing) return;
+      activeSwipeDir = null;
+      const ghost = swipeGhost;
+      if (!ghost) {
+        clearActiveSwipe();
+        return;
+      }
+      ghost.dataset.state = 'bounce';
+      const doneTimer = this.hostWin.setTimeout(() => {
+        if (token !== swipeToken) return;
+        clearActiveSwipe();
+      }, 240);
+      swipeCleanupFns.push(() => this.hostWin.clearTimeout(doneTimer));
     };
 
     const beginShortSwipe = (dir: 'next' | 'prev') => {
       if (!isShorts || !stageTrack) return;
-      clearSwipeTimers();
-      swipeDir = dir;
-      swipeStartedAt = Date.now();
-      swipeStartPath = this.hostWin.location?.pathname ?? '';
-      swipeStartSrc = session.video ? session.video.currentSrc || session.video.src || '' : '';
-      stageTrack.dataset.swipe = dir === 'next' ? 'out-next' : 'out-prev';
+      clearActiveSwipe();
 
-      swipeCheckTimer = this.hostWin.setInterval(() => {
-        if (!swipeDir) {
-          clearSwipeTimers();
-          return;
-        }
-        const elapsed = Date.now() - swipeStartedAt;
-        const changed = hasShortChanged();
-        const frameReady = !session.video || session.video.readyState >= 2 || elapsed >= 260;
-        if (changed && elapsed >= 135 && frameReady) {
-          animateShortEnter(swipeDir);
-        }
-      }, 50);
+      const token = swipeToken;
+      activeSwipeDir = dir;
+      const startPath = this.hostWin.location?.pathname ?? '';
+      const startVideo = session.video ?? null;
+      const startSrc = startVideo ? startVideo.currentSrc || startVideo.src || '' : '';
+      let sawMediaReset = false;
+      let triggered = false;
 
-      swipeFallbackTimer = this.hostWin.setTimeout(() => {
-        if (!swipeDir) return;
-        if (hasShortChanged()) {
-          animateShortEnter(swipeDir);
+      // Capture outgoing frame immediately at t=0ms so YouTube's emptied/loadstart never flashes black
+      const ghost = captureOutgoingGhost(startVideo);
+      if (ghost) {
+        swipeGhost = ghost;
+        stage.appendChild(ghost);
+        void ghost.offsetHeight;
+        scheduleFrame(() => {
+          if (token === swipeToken && swipeGhost === ghost && activeSwipeDir === dir) {
+            ghost.dataset.state = dir === 'next' ? 'anticipate-next' : 'anticipate-prev';
+          }
+        });
+      }
+
+      const tryCommit = (targetVideo: HTMLVideoElement | null, allowWhenUnchanged = false) => {
+        if (triggered || token !== swipeToken) return;
+        const curPath = this.hostWin.location?.pathname ?? '';
+        const curSrc = targetVideo ? targetVideo.currentSrc || targetVideo.src || '' : '';
+        const changed =
+          allowWhenUnchanged ||
+          sawMediaReset ||
+          (Boolean(curPath) && curPath !== startPath) ||
+          (Boolean(curSrc) && curSrc !== startSrc);
+        if (!changed) return;
+        if (targetVideo && targetVideo.readyState < 2) return;
+        triggered = true;
+        waitForDecodedFrameAndPush(targetVideo, dir, token);
+      };
+
+      const onMediaReset = () => {
+        sawMediaReset = true;
+      };
+      const onFrameReady = () => {
+        tryCommit(session.video ?? startVideo);
+      };
+
+      if (startVideo) {
+        startVideo.addEventListener('emptied', onMediaReset);
+        startVideo.addEventListener('loadstart', onMediaReset);
+        startVideo.addEventListener('loadeddata', onFrameReady);
+        startVideo.addEventListener('canplay', onFrameReady);
+        swipeCleanupFns.push(() => {
+          startVideo.removeEventListener('emptied', onMediaReset);
+          startVideo.removeEventListener('loadstart', onMediaReset);
+          startVideo.removeEventListener('loadeddata', onFrameReady);
+          startVideo.removeEventListener('canplay', onFrameReady);
+        });
+      }
+
+      const onNavFinish = () => {
+        if (triggered || token !== swipeToken) return;
+        const checkTimer = this.hostWin.setTimeout(() => {
+          tryCommit(session.video ?? startVideo);
+        }, 80);
+        swipeCleanupFns.push(() => this.hostWin.clearTimeout(checkTimer));
+      };
+      this.hostWin.addEventListener('yt-navigate-finish', onNavFinish);
+      swipeCleanupFns.push(() => this.hostWin.removeEventListener('yt-navigate-finish', onNavFinish));
+
+      // Generous fallback: YouTube's scroll takes ~550ms + ~200ms load; bounce cleanly if no next/prev exists
+      const fallbackTimer = this.hostWin.setTimeout(() => {
+        if (triggered || token !== swipeToken) return;
+        const curVideo = session.video ?? startVideo;
+        const curPath = this.hostWin.location?.pathname ?? '';
+        const curSrc = curVideo ? curVideo.currentSrc || curVideo.src || '' : '';
+        const changed =
+          sawMediaReset ||
+          (Boolean(curPath) && curPath !== startPath) ||
+          (Boolean(curSrc) && curSrc !== startSrc);
+        if (changed) {
+          triggered = true;
+          runCarouselPush(dir, token);
         } else {
-          // Graceful rubber-band return if already at first/last Short
-          bounceShortBack();
+          bounceGhostBack(token);
         }
-      }, 600);
+      }, 1500);
+      swipeCleanupFns.push(() => this.hostWin.clearTimeout(fallbackTimer));
     };
 
     if (isShorts && stageTrack) {
-      const checkSpontaneousShortAdvance = () => {
-        const curPath = this.hostWin.location?.pathname ?? '';
-        if (!curPath || curPath === lastKnownShortPath) return;
-        lastKnownShortPath = curPath;
-        if (swipeDir) {
-          const dir = swipeDir;
-          const remaining = Math.max(0, 135 - (Date.now() - swipeStartedAt));
-          clearSwipeTimers();
-          if (remaining === 0) {
-            animateShortEnter(dir);
-          } else {
-            swipeEnterTimer = this.hostWin.setTimeout(() => animateShortEnter(dir), remaining);
-          }
-        } else {
-          // Spontaneous navigation (e.g. Auto-Scroll advancing via replaceState or yt-navigate-finish)
-          animateShortEnter('next');
-        }
+      const onAutoShortNav = (ev: Event) => {
+        const detail = (ev as CustomEvent<{ direction?: 'next' | 'prev' }>).detail;
+        beginShortSwipe(detail?.direction === 'prev' ? 'prev' : 'next');
       };
-      const pathWatchTimer = this.hostWin.setInterval(checkSpontaneousShortAdvance, 250);
-      this.hostWin.addEventListener('yt-navigate-finish', checkSpontaneousShortAdvance);
-      this.hostWin.addEventListener('popstate', checkSpontaneousShortAdvance);
+      this.hostDoc.addEventListener('floatpane:short-nav', onAutoShortNav);
       this.cleanupFns.push(() => {
-        clearSwipeTimers();
-        this.hostWin.clearInterval(pathWatchTimer);
-        this.hostWin.removeEventListener('yt-navigate-finish', checkSpontaneousShortAdvance);
-        this.hostWin.removeEventListener('popstate', checkSpontaneousShortAdvance);
+        clearActiveSwipe();
+        this.hostDoc.removeEventListener('floatpane:short-nav', onAutoShortNav);
       });
     }
 
@@ -592,14 +690,23 @@ export class DocumentPiPEngine {
         );
         onVideoSwapped?.(nextVideo);
 
-        if (isShorts && stageTrack) {
-          const dir = swipeDir ?? 'next';
-          const remaining = swipeDir ? Math.max(0, 120 - (Date.now() - swipeStartedAt)) : 0;
-          clearSwipeTimers();
-          if (remaining === 0) {
-            animateShortEnter(dir);
+        // Instagram Reels swaps to a brand-new <video> node: trigger the carousel push once its frame is ready
+        if (isShorts && stageTrack && activeSwipeDir) {
+          const dir = activeSwipeDir;
+          const token = swipeToken;
+          if (nextVideo.readyState >= 2) {
+            waitForDecodedFrameAndPush(nextVideo, dir, token);
           } else {
-            swipeEnterTimer = this.hostWin.setTimeout(() => animateShortEnter(dir), remaining);
+            const onReady = () => {
+              if (token !== swipeToken) return;
+              waitForDecodedFrameAndPush(nextVideo, dir, token);
+            };
+            nextVideo.addEventListener('loadeddata', onReady, { once: true });
+            nextVideo.addEventListener('canplay', onReady, { once: true });
+            swipeCleanupFns.push(() => {
+              nextVideo.removeEventListener('loadeddata', onReady);
+              nextVideo.removeEventListener('canplay', onReady);
+            });
           }
         }
       });
