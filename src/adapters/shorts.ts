@@ -522,6 +522,7 @@ export class ShortsAutoScroller {
     this.lastAdvanceAt = now;
     this.lastTime = 0;
     this.peakTime = 0;
+    this.doc.dispatchEvent(new CustomEvent('floatpane:short-nav', { detail: { direction: 'next' } }));
     navigateShortOrReel(this.doc, this.win, platform, 'next', { instant: this.doc.hidden });
   }
 
