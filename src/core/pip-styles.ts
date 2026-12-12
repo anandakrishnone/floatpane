@@ -84,7 +84,50 @@ html, body {
   user-select: text;
 }
 
-.fp-stage > video {
+.fp-stage-track {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+  transition: transform 280ms var(--fp-ease-out), opacity 220ms var(--fp-ease-out);
+}
+
+.fp-stage-track[data-swipe="out-next"] {
+  transform: translate3d(0, -18%, 0) scale(0.95);
+  opacity: 0.16;
+  transition: transform 170ms cubic-bezier(0.32, 0, 0.67, 0), opacity 150ms ease-out;
+}
+
+.fp-stage-track[data-swipe="out-prev"] {
+  transform: translate3d(0, 18%, 0) scale(0.95);
+  opacity: 0.16;
+  transition: transform 170ms cubic-bezier(0.32, 0, 0.67, 0), opacity 150ms ease-out;
+}
+
+.fp-stage-track[data-swipe="prep-next"] {
+  transform: translate3d(0, 22%, 0) scale(0.97);
+  opacity: 0;
+  transition: none !important;
+}
+
+.fp-stage-track[data-swipe="prep-prev"] {
+  transform: translate3d(0, -22%, 0) scale(0.97);
+  opacity: 0;
+  transition: none !important;
+}
+
+.fp-stage-track[data-swipe="in"] {
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+  transition: transform 320ms var(--fp-ease-out), opacity 240ms var(--fp-ease-out);
+}
+
+.fp-stage > video,
+.fp-stage-track > video {
   width: 100% !important;
   height: 100% !important;
   max-width: 100% !important;
@@ -353,6 +396,18 @@ html, body {
 .fp-btn:active:not(:disabled) {
   transform: scale(0.9);
   transition-duration: 80ms;
+}
+
+.fp-btn svg {
+  transition: transform 180ms var(--fp-ease-spring);
+}
+
+.fp-btn[data-action-id="prev-short"]:active:not(:disabled) svg {
+  transform: translateY(-2.5px);
+}
+
+.fp-btn[data-action-id="next-short"]:active:not(:disabled) svg {
+  transform: translateY(2.5px);
 }
 
 .fp-btn:focus-visible {
