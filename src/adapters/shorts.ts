@@ -648,7 +648,7 @@ export const shortsAdapter: SiteAdapter = {
 
     return {
       adapterId: 'shorts',
-      presentation: 'reparent-video',
+      presentation: 'video-pip-only',
       title,
       targetElement: video,
       video,
