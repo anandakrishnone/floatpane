@@ -411,17 +411,165 @@ export class DocumentPiPEngine {
     const stage = pipDoc.createElement('div');
     stage.className = 'fp-stage';
 
+    const stageTrack =
+      session.presentation === 'reparent-video' ? pipDoc.createElement('div') : null;
+    if (stageTrack) {
+      stageTrack.className = 'fp-stage-track';
+      stage.appendChild(stageTrack);
+    }
+    const mountContainer = stageTrack ?? stage;
+
     const reparentTarget = session.targetElement ?? session.video ?? null;
     let currentHandle: ReparentHandle | null = null;
     if (reparentTarget) {
       currentHandle = this.reparentNode(
         reparentTarget,
-        stage,
+        mountContainer,
         `Floating in FloatPane (${session.title})`,
       );
       this.cleanupFns.push(() => {
         currentHandle?.restore();
         currentHandle = null;
+      });
+    }
+
+    // Smooth vertical swipe transition state for Shorts & Reels (click ↑/↓, keys, wheel, or Auto-Scroll)
+    let swipeDir: 'next' | 'prev' | null = null;
+    let swipeStartedAt = 0;
+    let swipeStartPath = '';
+    let swipeStartSrc = '';
+    let swipeFallbackTimer: number | null = null;
+    let swipeCheckTimer: number | null = null;
+    let swipeEnterTimer: number | null = null;
+    let swipeResetTimer: number | null = null;
+    let lastKnownShortPath = this.hostWin.location?.pathname ?? '';
+
+    const clearSwipeTimers = () => {
+      if (swipeFallbackTimer !== null) {
+        this.hostWin.clearTimeout(swipeFallbackTimer);
+        swipeFallbackTimer = null;
+      }
+      if (swipeCheckTimer !== null) {
+        this.hostWin.clearInterval(swipeCheckTimer);
+        swipeCheckTimer = null;
+      }
+      if (swipeEnterTimer !== null) {
+        this.hostWin.clearTimeout(swipeEnterTimer);
+        swipeEnterTimer = null;
+      }
+      if (swipeResetTimer !== null) {
+        this.hostWin.clearTimeout(swipeResetTimer);
+        swipeResetTimer = null;
+      }
+    };
+
+    const animateShortEnter = (dir: 'next' | 'prev') => {
+      if (!stageTrack) return;
+      clearSwipeTimers();
+      swipeDir = null;
+      lastKnownShortPath = this.hostWin.location?.pathname ?? lastKnownShortPath;
+      stageTrack.dataset.swipe = dir === 'next' ? 'prep-next' : 'prep-prev';
+      // Force layout reflow so the entering transform snaps cleanly before animating to rest
+      void stageTrack.offsetHeight;
+      const runIn = () => {
+        if (!stageTrack || this.closing) return;
+        stageTrack.dataset.swipe = 'in';
+        swipeResetTimer = this.hostWin.setTimeout(() => {
+          swipeResetTimer = null;
+          if (stageTrack.dataset.swipe === 'in') {
+            delete stageTrack.dataset.swipe;
+          }
+        }, 340);
+      };
+      if (typeof pipWin.requestAnimationFrame === 'function') {
+        pipWin.requestAnimationFrame(() => runIn());
+      } else {
+        swipeEnterTimer = this.hostWin.setTimeout(runIn, 16);
+      }
+    };
+
+    const bounceShortBack = () => {
+      if (!stageTrack) return;
+      clearSwipeTimers();
+      swipeDir = null;
+      stageTrack.dataset.swipe = 'in';
+      swipeResetTimer = this.hostWin.setTimeout(() => {
+        swipeResetTimer = null;
+        if (stageTrack.dataset.swipe === 'in') {
+          delete stageTrack.dataset.swipe;
+        }
+      }, 340);
+    };
+
+    const hasShortChanged = () => {
+      const curPath = this.hostWin.location?.pathname ?? '';
+      const curSrc = session.video ? session.video.currentSrc || session.video.src || '' : '';
+      return (
+        (Boolean(curPath) && curPath !== swipeStartPath) ||
+        (Boolean(curSrc) && curSrc !== swipeStartSrc)
+      );
+    };
+
+    const beginShortSwipe = (dir: 'next' | 'prev') => {
+      if (!isShorts || !stageTrack) return;
+      clearSwipeTimers();
+      swipeDir = dir;
+      swipeStartedAt = Date.now();
+      swipeStartPath = this.hostWin.location?.pathname ?? '';
+      swipeStartSrc = session.video ? session.video.currentSrc || session.video.src || '' : '';
+      stageTrack.dataset.swipe = dir === 'next' ? 'out-next' : 'out-prev';
+
+      swipeCheckTimer = this.hostWin.setInterval(() => {
+        if (!swipeDir) {
+          clearSwipeTimers();
+          return;
+        }
+        const elapsed = Date.now() - swipeStartedAt;
+        const changed = hasShortChanged();
+        const frameReady = !session.video || session.video.readyState >= 2 || elapsed >= 260;
+        if (changed && elapsed >= 135 && frameReady) {
+          animateShortEnter(swipeDir);
+        }
+      }, 50);
+
+      swipeFallbackTimer = this.hostWin.setTimeout(() => {
+        if (!swipeDir) return;
+        if (hasShortChanged()) {
+          animateShortEnter(swipeDir);
+        } else {
+          // Graceful rubber-band return if already at first/last Short
+          bounceShortBack();
+        }
+      }, 600);
+    };
+
+    if (isShorts && stageTrack) {
+      const checkSpontaneousShortAdvance = () => {
+        const curPath = this.hostWin.location?.pathname ?? '';
+        if (!curPath || curPath === lastKnownShortPath) return;
+        lastKnownShortPath = curPath;
+        if (swipeDir) {
+          const dir = swipeDir;
+          const remaining = Math.max(0, 135 - (Date.now() - swipeStartedAt));
+          clearSwipeTimers();
+          if (remaining === 0) {
+            animateShortEnter(dir);
+          } else {
+            swipeEnterTimer = this.hostWin.setTimeout(() => animateShortEnter(dir), remaining);
+          }
+        } else {
+          // Spontaneous navigation (e.g. Auto-Scroll advancing via replaceState or yt-navigate-finish)
+          animateShortEnter('next');
+        }
+      };
+      const pathWatchTimer = this.hostWin.setInterval(checkSpontaneousShortAdvance, 250);
+      this.hostWin.addEventListener('yt-navigate-finish', checkSpontaneousShortAdvance);
+      this.hostWin.addEventListener('popstate', checkSpontaneousShortAdvance);
+      this.cleanupFns.push(() => {
+        clearSwipeTimers();
+        this.hostWin.clearInterval(pathWatchTimer);
+        this.hostWin.removeEventListener('yt-navigate-finish', checkSpontaneousShortAdvance);
+        this.hostWin.removeEventListener('popstate', checkSpontaneousShortAdvance);
       });
     }
 
@@ -439,10 +587,21 @@ export class DocumentPiPEngine {
         session.targetElement = nextVideo;
         currentHandle = this.reparentNode(
           nextVideo,
-          stage,
+          mountContainer,
           `Floating in FloatPane (${session.title})`,
         );
         onVideoSwapped?.(nextVideo);
+
+        if (isShorts && stageTrack) {
+          const dir = swipeDir ?? 'next';
+          const remaining = swipeDir ? Math.max(0, 120 - (Date.now() - swipeStartedAt)) : 0;
+          clearSwipeTimers();
+          if (remaining === 0) {
+            animateShortEnter(dir);
+          } else {
+            swipeEnterTimer = this.hostWin.setTimeout(() => animateShortEnter(dir), remaining);
+          }
+        }
       });
       this.cleanupFns.push(stopObserving);
     }
@@ -462,9 +621,13 @@ export class DocumentPiPEngine {
         if (now - lastWheelAt < 450) return;
         lastWheelAt = now;
         ev.preventDefault();
-        const targetId = ev.deltaY > 0 ? 'next-short' : 'prev-short';
+        const dir: 'next' | 'prev' = ev.deltaY > 0 ? 'next' : 'prev';
+        const targetId = dir === 'next' ? 'next-short' : 'prev-short';
         const act = session.actions?.().find((a) => a.id === targetId);
-        if (act) void act.run();
+        if (act) {
+          beginShortSwipe(dir);
+          void act.run();
+        }
       };
       stage.addEventListener('wheel', onWheel, { passive: false });
       this.cleanupFns.push(() => stage.removeEventListener('wheel', onWheel));
@@ -513,6 +676,12 @@ export class DocumentPiPEngine {
         onSwitchToVideoPiP,
         session.sidePanel ? toggleSidePanel : undefined,
         sidePanelToggleBtns,
+        isShorts
+          ? (action) => {
+              if (action.id === 'prev-short') beginShortSwipe('prev');
+              else if (action.id === 'next-short') beginShortSwipe('next');
+            }
+          : undefined,
       );
       dockEl = builtDock.dock;
       onVideoSwapped = builtDock.onVideoSwapped;
@@ -651,11 +820,17 @@ export class DocumentPiPEngine {
       } else if (isShorts && event.key === 'ArrowUp') {
         event.preventDefault();
         const prevAct = session.actions?.().find((a) => a.id === 'prev-short');
-        if (prevAct) void prevAct.run();
+        if (prevAct) {
+          beginShortSwipe('prev');
+          void prevAct.run();
+        }
       } else if (isShorts && event.key === 'ArrowDown') {
         event.preventDefault();
         const nextAct = session.actions?.().find((a) => a.id === 'next-short');
-        if (nextAct) void nextAct.run();
+        if (nextAct) {
+          beginShortSwipe('next');
+          void nextAct.run();
+        }
       } else if (isShorts && event.key.toLowerCase() === 'a') {
         event.preventDefault();
         const autoAct = session.actions?.().find((a) => a.id === 'auto-scroll');
@@ -691,6 +866,7 @@ export class DocumentPiPEngine {
     onSwitchToVideoPiP?: () => void,
     onToggleSidePanel?: () => void,
     sidePanelToggleBtns?: HTMLButtonElement[],
+    onBeforeAction?: (action: PiPAction) => void,
   ): {
     dock: HTMLElement;
     onVideoSwapped: (nextVideo: HTMLVideoElement) => void;
@@ -1273,10 +1449,17 @@ export class DocumentPiPEngine {
       lastActionIdsSignature = idsSig;
       actionsHost.textContent = '';
       for (const action of actions) {
-        actionsHost.appendChild(this.createActionButton(pipDoc, action, () => {
-          lastActionsSignature = '';
-          renderAdapterActions();
-        }));
+        actionsHost.appendChild(
+          this.createActionButton(
+            pipDoc,
+            action,
+            () => {
+              lastActionsSignature = '';
+              renderAdapterActions();
+            },
+            onBeforeAction,
+          ),
+        );
       }
     };
     renderAdapterActions();
@@ -1611,6 +1794,7 @@ export class DocumentPiPEngine {
     pipDoc: Document,
     action: PiPAction,
     afterRun: () => void,
+    onBeforeAction?: (action: PiPAction) => void,
   ): HTMLButtonElement {
     const btn = pipDoc.createElement('button');
     btn.type = 'button';
@@ -1660,6 +1844,7 @@ export class DocumentPiPEngine {
     if (action.active && !visual.pill) btn.dataset.active = 'true';
     if (action.danger) btn.dataset.danger = 'true';
     btn.addEventListener('click', async () => {
+      onBeforeAction?.(action);
       await action.run();
       afterRun();
     });
