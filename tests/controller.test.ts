@@ -119,8 +119,22 @@ describe('FloatPaneController', () => {
     controller.destroy();
   });
 
-  it('always uses 0px frameless native Video PiP on YouTube and Shorts even when Document PiP is available', async () => {
-    const reqDocPiP = vi.fn().mockResolvedValue({});
+  it('routes YouTube Watch and Shorts to Custom Document PiP when Document PiP is available', async () => {
+    const mockPipDoc = document.implementation.createHTMLDocument('PiP');
+    const mockPipWin = {
+      document: mockPipDoc,
+      closed: false,
+      innerWidth: 320,
+      innerHeight: 568,
+      close: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      setInterval: window.setInterval.bind(window),
+      clearInterval: window.clearInterval.bind(window),
+      setTimeout: window.setTimeout.bind(window),
+      clearTimeout: window.clearTimeout.bind(window),
+    };
+    const reqDocPiP = vi.fn().mockResolvedValue(mockPipWin);
     const reqVideoPiP = vi.fn().mockResolvedValue({});
     Object.defineProperty(window, 'documentPictureInPicture', {
       value: { requestWindow: reqDocPiP },
@@ -136,6 +150,8 @@ describe('FloatPaneController', () => {
       'https://www.youtube.com/shorts/short123',
     ]) {
       document.body.innerHTML = '';
+      mockPipDoc.head.innerHTML = '';
+      mockPipDoc.body.innerHTML = '';
       const video = document.createElement('video');
       video.className = 'html5-main-video';
       video.src = 'https://example.com/demo.mp4';
@@ -174,12 +190,12 @@ describe('FloatPaneController', () => {
 
       const res = await controller.togglePiP();
       expect(res.ok).toBe(true);
-      expect(res.mode).toBe('video');
+      expect(res.mode).toBe('document');
       controller.destroy();
     }
 
-    expect(reqVideoPiP).toHaveBeenCalledTimes(2);
-    expect(reqDocPiP).not.toHaveBeenCalled();
+    expect(reqDocPiP).toHaveBeenCalledTimes(2);
+    expect(reqVideoPiP).not.toHaveBeenCalled();
   });
 
   it('opens PiP on Auto-PiP tab shift and exits automatically when returning to the tab', async () => {
