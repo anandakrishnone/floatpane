@@ -181,7 +181,7 @@ pnpm install        # Install dependencies and prepare WXT types
 pnpm dev            # Chrome / Chromium dev build with HMR
 pnpm dev:firefox    # Firefox dev build
 pnpm compile        # Strict TypeScript check (tsc --noEmit)
-pnpm test           # Run 17 Vitest unit & component suites (93 tests)
+pnpm test           # Run 17 Vitest unit & component suites (92 tests)
 pnpm build          # Production Chrome MV3 bundle (.output/chrome-mv3)
 pnpm build:firefox  # Production Firefox MV2 bundle (.output/firefox-mv2)
 pnpm zip            # Package Chrome Web Store submission ZIP
