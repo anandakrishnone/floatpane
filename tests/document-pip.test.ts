@@ -313,7 +313,7 @@ describe('DocumentPiPEngine', () => {
     engine.close();
   });
 
-  it('renders dedicated Shorts/Reels portrait dock with in-place Auto switch and zero caption/audio clutter', async () => {
+  it('renders dedicated Shorts/Reels portrait dock with volume slider, in-place CC and Auto switch', async () => {
     const { mockWin, pipDoc } = createMockPiPWindow();
     Object.defineProperty(window, 'documentPictureInPicture', {
       configurable: true,
@@ -325,9 +325,12 @@ describe('DocumentPiPEngine', () => {
     const video = document.createElement('video');
     Object.defineProperty(video, 'duration', { value: 45, configurable: true });
     Object.defineProperty(video, 'currentTime', { value: 12, writable: true, configurable: true });
+    video.volume = 0.8;
+    video.muted = false;
     document.body.appendChild(video);
 
     let autoOn = false;
+    let ccOn = false;
     const prevSpy = vi.fn();
     const nextSpy = vi.fn();
     const engine = new DocumentPiPEngine(window, document);
@@ -343,6 +346,16 @@ describe('DocumentPiPEngine', () => {
           { id: 'prev-short', label: 'Previous', icon: '↑', run: prevSpy },
           { id: 'next-short', label: 'Next', icon: '↓', run: nextSpy },
           {
+            id: 'captions',
+            label: 'CC',
+            icon: '',
+            active: ccOn,
+            title: 'Toggle Shorts captions (C)',
+            run: () => {
+              ccOn = !ccOn;
+            },
+          },
+          {
             id: 'auto-scroll',
             label: 'Auto',
             icon: '⇩',
@@ -357,29 +370,56 @@ describe('DocumentPiPEngine', () => {
       sizeKey: 'shorts:reparent-video',
     });
 
-    // Dedicated portrait Shorts dock: no seek buttons, no volume slider, no speed, no frameless toggle, no CC/Audio
+    // Dedicated portrait Shorts dock: volume slider included, no seek/speed/frameless/menu clutter
     expect(pipDoc.querySelector('.fp-dock-shorts')).not.toBeNull();
     expect(pipDoc.querySelector('.fp-btn-seek')).toBeNull();
-    expect(pipDoc.querySelector('.fp-vol-slider')).toBeNull();
     expect(pipDoc.querySelector('.fp-btn-mono')).toBeNull();
     expect(pipDoc.querySelector('button[data-action="frameless"]')).toBeNull();
     expect(pipDoc.querySelector<HTMLElement>('.fp-cc-wrap')?.hidden).toBe(true);
 
-    // Tactile monochrome Auto switch updates in place (same DOM node preserves spring transition)
+    // Volume slider adjusts volume and unmuting after dragging to 0 restores last non-zero level
+    const volSlider = pipDoc.querySelector<HTMLInputElement>('.fp-vol-slider');
+    expect(volSlider).not.toBeNull();
+    volSlider!.value = '0.45';
+    volSlider!.dispatchEvent(new Event('input'));
+    expect(video.volume).toBeCloseTo(0.45, 2);
+    expect(video.muted).toBe(false);
+
+    volSlider!.value = '0';
+    volSlider!.dispatchEvent(new Event('input'));
+    expect(video.muted).toBe(true);
+
+    const muteBtn = pipDoc.querySelector<HTMLButtonElement>('.fp-vol-wrap > .fp-btn');
+    muteBtn!.click();
+    expect(video.muted).toBe(false);
+    expect(video.volume).toBeCloseTo(0.45, 2);
+
+    // Tactile monochrome Auto switch & CC button update in place (preserving CSS transitions)
     const autoBtn = pipDoc.querySelector<HTMLButtonElement>('button[role="switch"][data-action-id="auto-scroll"]');
+    const ccBtn = pipDoc.querySelector<HTMLButtonElement>('button[data-action-id="captions"]');
     expect(autoBtn).not.toBeNull();
+    expect(ccBtn).not.toBeNull();
     expect(autoBtn?.getAttribute('aria-checked')).toBe('false');
+    expect(ccBtn?.getAttribute('aria-pressed')).toBe('false');
+
     autoBtn!.click();
     await new Promise((r) => setTimeout(r, 10));
-    const autoBtnAfter = pipDoc.querySelector<HTMLButtonElement>('button[role="switch"][data-action-id="auto-scroll"]');
-    expect(autoBtnAfter).toBe(autoBtn);
-    expect(autoBtnAfter?.getAttribute('aria-checked')).toBe('true');
+    expect(pipDoc.querySelector('button[role="switch"][data-action-id="auto-scroll"]')).toBe(autoBtn);
+    expect(autoBtn?.getAttribute('aria-checked')).toBe('true');
 
-    // ArrowDown / ArrowUp navigate Shorts/Reels inside Document PiP
+    mockWin.dispatch(new KeyboardEvent('keydown', { key: 'c' }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(pipDoc.querySelector('button[data-action-id="captions"]')).toBe(ccBtn);
+    expect(ccBtn?.getAttribute('aria-pressed')).toBe('true');
+
+    // ArrowDown / ArrowUp navigate Shorts/Reels; Shift+ArrowUp/Down adjusts volume
     mockWin.dispatch(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
     mockWin.dispatch(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
     expect(nextSpy).toHaveBeenCalledTimes(1);
     expect(prevSpy).toHaveBeenCalledTimes(1);
+
+    mockWin.dispatch(new KeyboardEvent('keydown', { key: 'ArrowUp', shiftKey: true }));
+    expect(video.volume).toBeCloseTo(0.5, 2);
 
     engine.close();
   });
