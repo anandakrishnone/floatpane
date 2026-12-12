@@ -114,7 +114,7 @@ export const youtubeAdapter: SiteAdapter = {
   },
 
   createSession(ctx: AdapterContext): AdapterSession | null {
-    const { doc, win, presetId, siteConfig } = ctx;
+    const { doc, win, presetId } = ctx;
 
     if (presetId) {
       const preset = this.getPresets?.(doc, ctx.url).find((p) => p.id === presetId);
@@ -190,13 +190,18 @@ export const youtubeAdapter: SiteAdapter = {
       }
 
       const ccBtn = doc.querySelector<HTMLElement>('.ytp-subtitles-button');
-      if (ccBtn) {
+      if (
+        ccBtn &&
+        ccBtn.style.display !== 'none' &&
+        ccBtn.getAttribute('aria-disabled') !== 'true' &&
+        !isElementHidden(ccBtn, win)
+      ) {
         actions.push({
           id: 'captions',
           label: 'CC',
           icon: '',
           active: isButtonActive(ccBtn),
-          title: 'Toggle YouTube captions',
+          title: 'Toggle YouTube captions (C)',
           run: () => {
             safeClick(ccBtn);
           },
@@ -208,7 +213,7 @@ export const youtubeAdapter: SiteAdapter = {
 
     return {
       adapterId: 'youtube',
-      presentation: siteConfig.preferredMode === 'video' ? 'video-pip-only' : 'reparent-video',
+      presentation: 'reparent-video',
       title,
       targetElement: video,
       video,
