@@ -1,7 +1,7 @@
 import type { AdapterContext, AdapterSession, PiPAction, SiteAdapter } from '../types/adapter';
 import { findAllVideos, findBestVideo } from '../core/video-finder';
 import { queryFirst, safeClick } from '../shared/dom';
-import { extractPageTitle } from './base';
+import { createDomSubtitleObserver, extractPageTitle, isButtonActive } from './base';
 
 export type ShortsPlatform = 'youtube-shorts' | 'instagram-reels';
 
@@ -136,6 +136,15 @@ function isElementDisabled(el: HTMLElement | null): boolean {
   if (el.getAttribute('aria-disabled') === 'true') return true;
   if (el.hasAttribute('disabled')) return true;
   return false;
+}
+
+function findYouTubeShortsCaptionButton(doc: Document): HTMLElement | null {
+  return queryFirst<HTMLElement>(doc, [
+    'ytd-shorts-player-controls button.ytmClosedCaptioningButtonButton',
+    'ytm-closed-captioning-button button',
+    'button.ytmClosedCaptioningButtonButton',
+    '#shorts-player .ytp-subtitles-button',
+  ]);
 }
 
 function findInstagramReelCard(video: HTMLVideoElement | null): HTMLElement | null {
@@ -549,7 +558,7 @@ export const shortsAdapter: SiteAdapter = {
   name: 'Shorts & Reels',
   category: 'video',
   description:
-    'YouTube Shorts & Instagram Reels: frameless vertical PiP, persistent Prev/Next navigation, and background-safe Auto-Scroll.',
+    'YouTube Shorts & Instagram Reels: custom vertical PiP with ↑/↓ navigation, volume slider, single CC toggle, and background-safe Auto-Scroll.',
   priority: 95,
 
   matches(url: URL): boolean {
@@ -577,7 +586,7 @@ export const shortsAdapter: SiteAdapter = {
 
     const buildActions = (): PiPAction[] => {
       const activeAuto = isAutoScrollOn();
-      return [
+      const actions: PiPAction[] = [
         {
           id: 'prev-short',
           label: 'Previous',
@@ -596,20 +605,46 @@ export const shortsAdapter: SiteAdapter = {
             navigateShortOrReel(ctx.doc, ctx.win, platform, 'next', { instant: ctx.doc.hidden });
           },
         },
-        {
-          id: 'auto-scroll',
-          label: 'Auto',
-          icon: '⇩',
-          active: activeAuto,
-          title: activeAuto
-            ? 'Auto-Scroll ON (click to pause)'
-            : 'Auto-Scroll OFF (automatically play next Short/Reel)',
-          run: () => {
-            autoScrollOn = !isAutoScrollOn();
-            void ctx.onUpdateSiteOverride?.({ autoScroll: autoScrollOn });
-          },
-        },
       ];
+
+      if (platform === 'youtube-shorts') {
+        const ccBtn = findYouTubeShortsCaptionButton(ctx.doc);
+        if (ccBtn) {
+          const unavailable =
+            isElementDisabled(ccBtn) ||
+            /no captions|unavailable/i.test(ccBtn.getAttribute('aria-label') ?? ccBtn.getAttribute('title') ?? '');
+          actions.push({
+            id: 'captions',
+            label: 'CC',
+            icon: '',
+            active: !unavailable && isButtonActive(ccBtn),
+            disabled: unavailable,
+            title: unavailable ? 'No captions available for this Short' : 'Toggle Shorts captions (C)',
+            run: () => {
+              const liveBtn = findYouTubeShortsCaptionButton(ctx.doc);
+              if (liveBtn && !isElementDisabled(liveBtn)) {
+                safeClick(liveBtn);
+              }
+            },
+          });
+        }
+      }
+
+      actions.push({
+        id: 'auto-scroll',
+        label: 'Auto',
+        icon: '⇩',
+        active: activeAuto,
+        title: activeAuto
+          ? 'Auto-Scroll ON (click to pause)'
+          : 'Auto-Scroll OFF (automatically play next Short/Reel)',
+        run: () => {
+          autoScrollOn = !isAutoScrollOn();
+          void ctx.onUpdateSiteOverride?.({ autoScroll: autoScrollOn });
+        },
+      });
+
+      return actions;
     };
 
     const observeActiveVideo = (onVideoChange: (nextVideo: HTMLVideoElement) => void) => {
@@ -648,11 +683,19 @@ export const shortsAdapter: SiteAdapter = {
 
     return {
       adapterId: 'shorts',
-      presentation: 'video-pip-only',
+      presentation: 'reparent-video',
       title,
       targetElement: video,
       video,
       defaultSize: { width: 320, height: 568 },
+      captionObserver:
+        platform === 'youtube-shorts'
+          ? createDomSubtitleObserver(ctx.doc, [
+              '#shorts-player .ytp-caption-segment',
+              '.ytp-caption-segment',
+              '.caption-window .captions-text',
+            ])
+          : undefined,
       actions: buildActions,
       observeActiveVideo,
     };
