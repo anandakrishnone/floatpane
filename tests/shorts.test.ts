@@ -78,6 +78,7 @@ describe('Shorts & Reels Adapter', () => {
     });
 
     expect(session).not.toBeNull();
+    expect(session?.presentation).toBe('video-pip-only');
     expect(session?.defaultSize).toEqual({ width: 320, height: 568 });
     expect(session?.title).toBe('Coding Setup Short');
 
@@ -151,6 +152,7 @@ describe('Shorts & Reels Adapter', () => {
     });
 
     expect(session).not.toBeNull();
+    expect(session?.presentation).toBe('video-pip-only');
     expect(session?.title).toBe('@bhavanipayan · #muruga #tamilkadavul Temple vlog');
 
     const nextAction = session?.actions?.().find((a) => a.id === 'next-short');
