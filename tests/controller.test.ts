@@ -119,6 +119,69 @@ describe('FloatPaneController', () => {
     controller.destroy();
   });
 
+  it('always uses 0px frameless native Video PiP on YouTube and Shorts even when Document PiP is available', async () => {
+    const reqDocPiP = vi.fn().mockResolvedValue({});
+    const reqVideoPiP = vi.fn().mockResolvedValue({});
+    Object.defineProperty(window, 'documentPictureInPicture', {
+      value: { requestWindow: reqDocPiP },
+      configurable: true,
+    });
+    Object.defineProperty(HTMLVideoElement.prototype, 'requestPictureInPicture', {
+      value: reqVideoPiP,
+      configurable: true,
+    });
+
+    for (const rawUrl of [
+      'https://www.youtube.com/watch?v=demo123',
+      'https://www.youtube.com/shorts/short123',
+    ]) {
+      document.body.innerHTML = '';
+      const video = document.createElement('video');
+      video.className = 'html5-main-video';
+      video.src = 'https://example.com/demo.mp4';
+      Object.defineProperty(video, 'readyState', { value: 4, configurable: true });
+      Object.defineProperty(video, 'paused', { value: false, configurable: true });
+      vi.spyOn(video, 'getBoundingClientRect').mockReturnValue({
+        width: 640,
+        height: 360,
+        left: 0,
+        top: 0,
+        right: 640,
+        bottom: 360,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      } as DOMRect);
+      document.body.appendChild(video);
+
+      const fakeWin = {
+        ...window,
+        location: new URL(rawUrl),
+        innerWidth: 1280,
+        innerHeight: 800,
+        documentPictureInPicture: { requestWindow: reqDocPiP },
+        addEventListener: window.addEventListener.bind(window),
+        removeEventListener: window.removeEventListener.bind(window),
+        setInterval: window.setInterval.bind(window),
+        clearInterval: window.clearInterval.bind(window),
+        setTimeout: window.setTimeout.bind(window),
+        clearTimeout: window.clearTimeout.bind(window),
+        getComputedStyle: window.getComputedStyle.bind(window),
+      } as unknown as Window;
+
+      const controller = new FloatPaneController(fakeWin, document);
+      await controller.init();
+
+      const res = await controller.togglePiP();
+      expect(res.ok).toBe(true);
+      expect(res.mode).toBe('video');
+      controller.destroy();
+    }
+
+    expect(reqVideoPiP).toHaveBeenCalledTimes(2);
+    expect(reqDocPiP).not.toHaveBeenCalled();
+  });
+
   it('opens PiP on Auto-PiP tab shift and exits automatically when returning to the tab', async () => {
     const origMediaSession = Object.getOwnPropertyDescriptor(navigator, 'mediaSession');
     const origVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
