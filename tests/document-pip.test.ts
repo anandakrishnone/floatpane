@@ -357,11 +357,12 @@ describe('DocumentPiPEngine', () => {
       sizeKey: 'shorts:reparent-video',
     });
 
-    // Dedicated portrait Shorts dock: no seek buttons, no volume slider, no speed, no CC/Audio
+    // Dedicated portrait Shorts dock: no seek buttons, no volume slider, no speed, no frameless toggle, no CC/Audio
     expect(pipDoc.querySelector('.fp-dock-shorts')).not.toBeNull();
     expect(pipDoc.querySelector('.fp-btn-seek')).toBeNull();
     expect(pipDoc.querySelector('.fp-vol-slider')).toBeNull();
     expect(pipDoc.querySelector('.fp-btn-mono')).toBeNull();
+    expect(pipDoc.querySelector('button[data-action="frameless"]')).toBeNull();
     expect(pipDoc.querySelector<HTMLElement>('.fp-cc-wrap')?.hidden).toBe(true);
 
     // Tactile monochrome Auto switch updates in place (same DOM node preserves spring transition)
@@ -379,6 +380,61 @@ describe('DocumentPiPEngine', () => {
     mockWin.dispatch(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
     expect(nextSpy).toHaveBeenCalledTimes(1);
     expect(prevSpy).toHaveBeenCalledTimes(1);
+
+    engine.close();
+  });
+
+  it('toggles single CC button directly via click or C key on YouTube Document PiP without opening a menu', async () => {
+    const { mockWin, pipDoc } = createMockPiPWindow();
+    Object.defineProperty(window, 'documentPictureInPicture', {
+      configurable: true,
+      value: {
+        requestWindow: vi.fn().mockResolvedValue(mockWin),
+      },
+    });
+
+    const video = document.createElement('video');
+    document.body.appendChild(video);
+
+    let captionsOn = false;
+    const toggleCc = vi.fn(() => {
+      captionsOn = !captionsOn;
+    });
+
+    const engine = new DocumentPiPEngine(window, document);
+    await engine.open({
+      session: {
+        adapterId: 'youtube',
+        presentation: 'reparent-video',
+        title: 'YouTube Demo',
+        targetElement: video,
+        video,
+        actions: () => [
+          {
+            id: 'captions',
+            label: 'CC',
+            icon: '',
+            active: captionsOn,
+            title: 'Toggle YouTube captions (C)',
+            run: toggleCc,
+          },
+        ],
+      },
+      settings: DEFAULT_SETTINGS,
+      sizeKey: 'youtube:reparent-video',
+    });
+
+    const ccBtn = pipDoc.querySelector<HTMLButtonElement>('button[data-action-id="captions"]');
+    expect(ccBtn).not.toBeNull();
+    expect(pipDoc.querySelector<HTMLElement>('.fp-cc-wrap')?.hidden).toBe(true);
+
+    ccBtn!.click();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(toggleCc).toHaveBeenCalledTimes(1);
+
+    mockWin.dispatch(new KeyboardEvent('keydown', { key: 'c' }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(toggleCc).toHaveBeenCalledTimes(2);
 
     engine.close();
   });
