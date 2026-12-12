@@ -78,7 +78,7 @@ describe('Shorts & Reels Adapter', () => {
     });
 
     expect(session).not.toBeNull();
-    expect(session?.presentation).toBe('video-pip-only');
+    expect(session?.presentation).toBe('reparent-video');
     expect(session?.defaultSize).toEqual({ width: 320, height: 568 });
     expect(session?.title).toBe('Coding Setup Short');
 
@@ -152,7 +152,7 @@ describe('Shorts & Reels Adapter', () => {
     });
 
     expect(session).not.toBeNull();
-    expect(session?.presentation).toBe('video-pip-only');
+    expect(session?.presentation).toBe('reparent-video');
     expect(session?.title).toBe('@bhavanipayan · #muruga #tamilkadavul Temple vlog');
 
     const nextAction = session?.actions?.().find((a) => a.id === 'next-short');
@@ -214,5 +214,51 @@ describe('Shorts & Reels Adapter', () => {
     expect(nextClick).toHaveBeenCalledTimes(1);
 
     scroller.stop();
+  });
+
+  it('exposes YouTube Shorts CC toggle action and mirrors live #shorts-player captions', async () => {
+    document.body.innerHTML = `
+      <div id="shorts-player">
+        <div class="ytp-caption-window-container">
+          <span class="ytp-caption-segment">Hello Shorts captions</span>
+        </div>
+      </div>
+      <ytd-shorts-player-controls>
+        <ytm-closed-captioning-button>
+          <button class="ytmClosedCaptioningButtonButton" aria-label="Subtitles/CC turned off" aria-pressed="false"></button>
+        </ytm-closed-captioning-button>
+      </ytd-shorts-player-controls>
+    `;
+    const vid = mountShortVideo();
+    document.querySelector('#shorts-player')!.appendChild(vid);
+
+    const ccEl = document.querySelector<HTMLButtonElement>('.ytmClosedCaptioningButtonButton')!;
+    ccEl.addEventListener('click', () => {
+      const next = ccEl.getAttribute('aria-pressed') !== 'true';
+      ccEl.setAttribute('aria-pressed', String(next));
+    });
+
+    const url = new URL('https://www.youtube.com/shorts/cc123');
+    const session = shortsAdapter.createSession({
+      doc: document,
+      win: window,
+      url,
+      settings: DEFAULT_SETTINGS,
+      siteConfig: resolveSiteConfig(DEFAULT_SETTINGS, url.hostname),
+    });
+
+    const actions = session?.actions?.() ?? [];
+    expect(actions.map((a) => a.id)).toEqual(['prev-short', 'next-short', 'captions', 'auto-scroll']);
+
+    const ccAction = actions.find((a) => a.id === 'captions');
+    expect(ccAction?.active).toBe(false);
+    expect(ccAction?.disabled).toBe(false);
+    await ccAction?.run();
+    expect(session?.actions?.().find((a) => a.id === 'captions')?.active).toBe(true);
+
+    const seen: string[] = [];
+    const stop = session?.captionObserver?.((txt) => seen.push(txt));
+    expect(seen).toContain('Hello Shorts captions');
+    stop?.();
   });
 });
