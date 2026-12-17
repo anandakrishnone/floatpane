@@ -135,23 +135,61 @@ export function parseSubtitleFile(filename: string, content: string): ParsedSubt
   };
 }
 
+const cueMaxDurationCache = new WeakMap<readonly SubtitleCue[], { len: number; maxDur: number }>();
+
+function getMaxCueDuration(cues: readonly SubtitleCue[]): number {
+  const cached = cueMaxDurationCache.get(cues);
+  if (cached && cached.len === cues.length) {
+    return cached.maxDur;
+  }
+  let maxDur = 0;
+  for (let i = 0; i < cues.length; i += 1) {
+    const c = cues[i]!;
+    const d = c.end - c.start;
+    if (d > maxDur) maxDur = d;
+  }
+  cueMaxDurationCache.set(cues, { len: cues.length, maxDur });
+  return maxDur;
+}
+
 export function findActiveCueText(
   cues: readonly SubtitleCue[],
   currentTimeSeconds: number,
   delaySeconds = 0,
 ): string {
-  if (!cues.length || !Number.isFinite(currentTimeSeconds)) return '';
+  const len = cues.length;
+  if (len === 0 || !Number.isFinite(currentTimeSeconds)) return '';
   const target = currentTimeSeconds - delaySeconds;
+
+  // Binary search for the last cue whose start <= target (cues are sorted ascending by start)
+  let lo = 0;
+  let hi = len - 1;
+  let right = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (cues[mid]!.start <= target) {
+      right = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (right < 0) return '';
+
+  const maxDur = getMaxCueDuration(cues);
+  const minStart = target - maxDur;
   const active: string[] = [];
 
-  for (const cue of cues) {
-    if (cue.start <= target && target <= cue.end) {
+  for (let i = right; i >= 0; i -= 1) {
+    const cue = cues[i]!;
+    if (cue.start < minStart) break;
+    if (target <= cue.end) {
       active.push(cue.text);
-    } else if (cue.start > target) {
-      break;
     }
   }
 
+  if (active.length <= 1) return active[0] ?? '';
+  active.reverse();
   return active.join('\n');
 }
 
