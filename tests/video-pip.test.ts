@@ -198,6 +198,8 @@ describe('VideoPiPEngine live DVR seek support', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(engine.getActiveVideo()).toBe(v2);
 
+    // Programmatic close must fire onClose exactly once even without synchronous leavepictureinpicture
     await engine.close();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
