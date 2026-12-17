@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   classifyMkvAudioBackend,
   isTextSubtitleCodec,
@@ -214,5 +214,71 @@ describe('Matroska (MKV) streaming demuxer & multi-audio helpers', () => {
     expect(downmixed.length).toBe(2);
     expect(downmixed[0]![0]).toBeGreaterThan(0.5);
     expect(downmixed[1]![0]).toBeGreaterThan(0.5);
+  });
+
+  it('skips large unwanted video payloads by byte offset instead of reading full multi-MB clusters', async () => {
+    const ebml = el([0x1a, 0x45, 0xdf, 0xa3], el([0x42, 0x82], ascii('matroska')));
+    const info = el(
+      [0x15, 0x49, 0xa9, 0x66],
+      concatBytes(el([0x2a, 0xd7, 0xb1], uint32(1_000_000)), el([0x44, 0x89], float32(60000))),
+    );
+    const tracks = el(
+      [0x16, 0x54, 0xae, 0x6b],
+      concatBytes(
+        buildTrackEntry({ num: 1, type: 1, codecId: 'V_MPEG4/ISO/AVC', lang: 'und' }),
+        buildTrackEntry({ num: 5, type: 2, codecId: 'A_EAC3', lang: 'tam', channels: 2 }),
+        buildTrackEntry({ num: 7, type: 17, codecId: 'S_TEXT/UTF8', lang: 'eng' }),
+      ),
+    );
+
+    // 512 KB unwanted video SimpleBlock (Track 1) sandwiched between Track 5 audio and Track 7 subtitle
+    const bigVideoPayload = new Uint8Array(512 * 1024);
+    bigVideoPayload.fill(0xaa);
+    const videoBlock = concatBytes(new Uint8Array([0x81, 0x00, 0x00, 0x80]), bigVideoPayload);
+    const audioBlock = concatBytes(
+      new Uint8Array([0x85, 0x00, 0x10, 0x80]),
+      new Uint8Array([0x0b, 0x77, 0xde, 0xad]),
+    );
+    const subBlock = concatBytes(
+      new Uint8Array([0x87, 0x00, 0x50, 0x00]),
+      ascii('Skipped 4K video payload!'),
+    );
+    const blockGroup = el([0xa0], concatBytes(el([0xa1], subBlock), el([0x9b], uint16(1500))));
+    const cluster = el(
+      [0x1f, 0x43, 0xb6, 0x75],
+      concatBytes(el([0xe7], uint16(1000)), el([0xa3], audioBlock), el([0xa3], videoBlock), blockGroup),
+    );
+    const segment = el([0x18, 0x53, 0x80, 0x67], concatBytes(info, tracks, cluster));
+    const blob = new Blob([concatBytes(ebml, segment) as BlobPart], { type: 'video/x-matroska' });
+
+    const meta = await parseMkvMetadata(blob);
+    expect(meta).not.toBeNull();
+
+    let totalBytesSliced = 0;
+    const origSlice = Blob.prototype.slice;
+    const sliceSpy = vi.spyOn(Blob.prototype, 'slice').mockImplementation(function (
+      this: Blob,
+      start?: number,
+      end?: number,
+      contentType?: string,
+    ) {
+      const s = Math.max(0, start ?? 0);
+      const e = Math.min(this.size, end ?? this.size);
+      totalBytesSliced += Math.max(0, e - s);
+      return origSlice.call(this, start, end, contentType);
+    });
+
+    try {
+      const res = await readNextClusterPackets(blob, meta!, meta!.firstClusterOffset, new Set([5, 7]));
+      expect(res.packets).toHaveLength(2);
+      expect(Array.from(res.packets[0]!.data)).toEqual([0x0b, 0x77, 0xde, 0xad]);
+      expect(decodeMkvSubtitleText(res.packets[1]!.data, 'S_TEXT/UTF8')).toBe(
+        'Skipped 4K video payload!',
+      );
+      // Must read far less than the 512 KB video block payload (sliding 64 KB windows skip over Track 1)
+      expect(totalBytesSliced).toBeLessThan(160 * 1024);
+    } finally {
+      sliceSpy.mockRestore();
+    }
   });
 });
