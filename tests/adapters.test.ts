@@ -96,7 +96,7 @@ describe('Site Adapters', () => {
     expect(youtubeAdapter.getPresets?.(document, ctx.url)).toEqual([]);
   });
 
-  it('YouTube caption observer suppresses stale Shorts/hidden captions when CC is off and groups visual lines when on', () => {
+  it('YouTube caption observer suppresses stale Shorts/hidden captions when CC is off and groups visual lines when on', async () => {
     vi.useFakeTimers();
     try {
       document.body.innerHTML = `
@@ -129,15 +129,17 @@ describe('Site Adapters', () => {
       // CC is OFF: must never emit stale Shorts or Watch captions
       expect(emitted).toEqual([]);
 
-      // Turning CC ON mirrors ONLY #movie_player's visual lines (joining spans within each line by space)
+      // Turning CC ON mirrors ONLY #movie_player's visual lines via scoped MutationObserver (~40ms debounce)
       const ccBtn = document.querySelector<HTMLButtonElement>('#movie_player .ytp-subtitles-button')!;
       ccBtn.setAttribute('aria-pressed', 'true');
-      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+      vi.advanceTimersByTime(60);
       expect(emitted.at(-1)).toBe('Line one continues\nSecond line');
 
       // Turning CC back OFF clears mirrored captions immediately
       ccBtn.setAttribute('aria-pressed', 'false');
-      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+      vi.advanceTimersByTime(60);
       expect(emitted.at(-1)).toBe('');
 
       stop();
