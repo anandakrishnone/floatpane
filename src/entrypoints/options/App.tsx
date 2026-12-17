@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { getSettings, resetSiteOverride, saveSettings } from '../../shared/storage';
 import { DEFAULT_SETTINGS, type FloatPaneSettings, type SiteOverride } from '../../types/settings';
 
@@ -31,14 +31,39 @@ function formatOverrideSummary(override: SiteOverride): string {
 
 export default function App() {
   const [settings, setSettings] = useState<FloatPaneSettings>(DEFAULT_SETTINGS);
+  const captionSaveTimer = useRef<number | null>(null);
 
   useEffect(() => {
     void getSettings().then(setSettings);
+    return () => {
+      if (captionSaveTimer.current !== null) {
+        window.clearTimeout(captionSaveTimer.current);
+      }
+    };
   }, []);
 
   const persist = async (patch: Partial<FloatPaneSettings>) => {
     const next = await saveSettings(patch);
     setSettings(next);
+  };
+
+  const handleCaptionSizeInput = (nextSize: number) => {
+    setSettings((prev) => ({ ...prev, captionFontSize: nextSize }));
+    if (captionSaveTimer.current !== null) {
+      window.clearTimeout(captionSaveTimer.current);
+    }
+    captionSaveTimer.current = window.setTimeout(() => {
+      captionSaveTimer.current = null;
+      void persist({ captionFontSize: nextSize });
+    }, 250);
+  };
+
+  const handleCaptionSizeCommit = (nextSize: number) => {
+    if (captionSaveTimer.current !== null) {
+      window.clearTimeout(captionSaveTimer.current);
+      captionSaveTimer.current = null;
+    }
+    void persist({ captionFontSize: nextSize });
   };
 
   const handleResetSite = async (hostname: string) => {
@@ -126,7 +151,10 @@ export default function App() {
             value={settings.captionFontSize}
             style={{ '--pct': captionPct } as Record<string, string>}
             onInput={(e) =>
-              void persist({ captionFontSize: Number((e.target as HTMLInputElement).value) })
+              handleCaptionSizeInput(Number((e.target as HTMLInputElement).value))
+            }
+            onChange={(e) =>
+              handleCaptionSizeCommit(Number((e.target as HTMLInputElement).value))
             }
           />
         </div>
