@@ -61,16 +61,24 @@ function readFallbackList(): RecentFileRecord[] {
 
 function writeFallbackList(records: RecentFileRecord[]): void {
   try {
-    const serializable = sortAndTrim(records).map(({ handle: _h, ...rest }) => rest);
+    // Strip both non-serializable FileSystemFileHandle and heavy base64 JPEG thumbnails from localStorage;
+    // IndexedDB stores the full records with thumbnails & handles.
+    const serializable = sortAndTrim(records).map(
+      ({ handle: _h, thumbnail: _t, ...rest }) => rest,
+    );
     window.localStorage?.setItem(RECENT_FALLBACK_KEY, JSON.stringify(serializable));
   } catch {
     // Ignore restricted storage environments
   }
 }
 
+let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
+
 function openRecentDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve) => {
+  if (cachedDbPromise) return cachedDbPromise;
+
+  cachedDbPromise = new Promise((resolve) => {
     try {
       const req = indexedDB.open(RECENT_DB_NAME, 1);
       req.onupgradeneeded = () => {
@@ -79,12 +87,27 @@ function openRecentDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(RECENT_STORE_NAME, { keyPath: 'key' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => {
+          cachedDbPromise = null;
+        };
+        db.onversionchange = () => {
+          db.close();
+          cachedDbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        cachedDbPromise = null;
+        resolve(null);
+      };
     } catch {
+      cachedDbPromise = null;
       resolve(null);
     }
   });
+  return cachedDbPromise;
 }
 
 function idbGetAll(db: IDBDatabase): Promise<RecentFileRecord[]> {
@@ -133,13 +156,12 @@ export async function loadRecentFiles(): Promise<RecentFileRecord[]> {
   }
   try {
     const all = await idbGetAll(db);
-    db.close();
     if (all.length === 0) {
       return readFallbackList();
     }
     return sortAndTrim(all);
   } catch {
-    db.close();
+    cachedDbPromise = null;
     return readFallbackList();
   }
 }
@@ -182,11 +204,10 @@ export async function upsertRecentFile(update: RecentFileUpdate): Promise<Recent
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
     });
-    db.close();
     writeFallbackList(sorted);
     return sorted;
   } catch {
-    db.close();
+    cachedDbPromise = null;
     const existingList = readFallbackList();
     const existing = existingList.find((r) => r.key === key);
     const merged = mergeRecord(existing, update);
@@ -207,11 +228,10 @@ export async function removeRecentFile(key: string): Promise<RecentFileRecord[]>
         tx.onerror = () => resolve();
       });
       const remaining = sortAndTrim(await idbGetAll(db));
-      db.close();
       writeFallbackList(remaining);
       return remaining;
     } catch {
-      db.close();
+      cachedDbPromise = null;
     }
   }
   const next = readFallbackList().filter((r) => r.key !== key);
@@ -230,9 +250,7 @@ export async function clearRecentFiles(): Promise<void> {
         tx.onerror = () => resolve();
       });
     } catch {
-      // Ignore
-    } finally {
-      db.close();
+      cachedDbPromise = null;
     }
   }
   try {
