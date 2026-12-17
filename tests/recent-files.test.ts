@@ -100,4 +100,20 @@ describe('Recent Files local store (VLC-style last 10 media files)', () => {
     });
     expect(deniedResult).toBeNull();
   });
+
+  it('strips base64 thumbnails from the localStorage mirror to avoid synchronous serialization stalls', async () => {
+    const bigThumb = `data:image/jpeg;base64,${'A'.repeat(12_000)}`;
+    await upsertRecentFile({
+      name: 'Movie4K.mkv',
+      size: 9_000_000,
+      duration: 7200,
+      lastTime: 300,
+      thumbnail: bigThumb,
+    });
+
+    const raw = window.localStorage.getItem('floatpane:recent-files:v1') ?? '';
+    expect(raw).toContain('Movie4K.mkv');
+    expect(raw).not.toContain('data:image/jpeg');
+    expect(raw.length).toBeLessThan(500);
+  });
 });
