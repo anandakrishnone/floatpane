@@ -1,31 +1,65 @@
 import { getTextTrimmed, queryFirst } from '../shared/dom';
+import { isElementHidden } from '../core/video-finder';
+
+export interface DomSubtitleObserverOptions {
+  win?: Window;
+  getRoot?: () => ParentNode | null;
+  isEnabled?: () => boolean;
+}
+
+function isCaptionNodeHidden(el: Element, win: Window): boolean {
+  if (isElementHidden(el, win)) return true;
+  let node: Element | null = el;
+  while (node) {
+    try {
+      const style = win.getComputedStyle(node);
+      if (style.opacity === '0') return true;
+    } catch {
+      // Ignore detached style read
+    }
+    node = node.parentElement;
+  }
+  return false;
+}
 
 export function createDomSubtitleObserver(
   doc: Document,
   selectors: readonly string[],
+  options: DomSubtitleObserverOptions = {},
 ): (onChange: (text: string) => void) => () => void {
+  const win = options.win ?? doc.defaultView ?? window;
   return (onChange) => {
     let lastText = '';
 
     const readText = (): string => {
-      const chunks: string[] = [];
+      if (options.isEnabled && !options.isEnabled()) {
+        return '';
+      }
+      const searchRoot = options.getRoot ? options.getRoot() : doc;
+      if (!searchRoot) return '';
+      if (searchRoot instanceof Element && isCaptionNodeHidden(searchRoot, win)) {
+        return '';
+      }
+
+      const lines: string[] = [];
       for (const selector of selectors) {
         try {
-          const nodes = doc.querySelectorAll(selector);
+          const nodes = searchRoot.querySelectorAll(selector);
           if (nodes.length > 0) {
             for (const node of nodes) {
-              const t = getTextTrimmed(node);
-              if (t && !chunks.includes(t)) {
-                chunks.push(t);
+              if (isCaptionNodeHidden(node, win)) continue;
+              const t = getTextTrimmed(node).replace(/\s+/g, ' ');
+              if (t && !lines.includes(t)) {
+                lines.push(t);
               }
             }
-            if (chunks.length > 0) break;
+            if (lines.length > 0) break;
           }
         } catch {
           // Ignore invalid selector
         }
       }
-      return chunks.join('\n');
+      return lines.join('\n');
     };
 
     const emitIfChanged = () => {
@@ -42,20 +76,20 @@ export function createDomSubtitleObserver(
       emitIfChanged();
     });
 
-    const root = doc.body ?? doc.documentElement;
-    if (root) {
-      observer.observe(root, {
+    const observeRoot = doc.body ?? doc.documentElement;
+    if (observeRoot) {
+      observer.observe(observeRoot, {
         childList: true,
         subtree: true,
         characterData: true,
       });
     }
 
-    const interval = window.setInterval(emitIfChanged, 400);
+    const interval = win.setInterval(emitIfChanged, 250);
 
     return () => {
       observer.disconnect();
-      window.clearInterval(interval);
+      win.clearInterval(interval);
     };
   };
 }
