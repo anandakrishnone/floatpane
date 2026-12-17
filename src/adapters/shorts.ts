@@ -690,11 +690,23 @@ export const shortsAdapter: SiteAdapter = {
       defaultSize: { width: 320, height: 568 },
       captionObserver:
         platform === 'youtube-shorts'
-          ? createDomSubtitleObserver(ctx.doc, [
-              '#shorts-player .ytp-caption-segment',
-              '.ytp-caption-segment',
-              '.caption-window .captions-text',
-            ])
+          ? createDomSubtitleObserver(
+              ctx.doc,
+              [
+                '.caption-visual-line',
+                '.ytp-caption-segment',
+                '.caption-window .captions-text',
+              ],
+              {
+                win: ctx.win,
+                getRoot: () => ctx.doc.querySelector('#shorts-player'),
+                isEnabled: () => {
+                  const ccBtn = findYouTubeShortsCaptionButton(ctx.doc);
+                  if (!ccBtn || isElementDisabled(ccBtn)) return false;
+                  return isButtonActive(ccBtn);
+                },
+              },
+            )
           : undefined,
       actions: buildActions,
       observeActiveVideo,
