@@ -93,14 +93,16 @@ export async function resetSiteOverride(hostname: string): Promise<FloatPaneSett
 export async function getSavedWindowSize(key: string): Promise<WindowSize | null> {
   const map = await windowSizesStorage.getValue();
   const entry = map[key];
-  if (!entry || entry.width < 200 || entry.height < 120) return null;
+  const minHeight = key.endsWith(':mini-player') ? 64 : 120;
+  if (!entry || entry.width < 200 || entry.height < minHeight) return null;
   return entry;
 }
 
 export async function saveWindowSize(key: string, size: WindowSize): Promise<void> {
+  const minHeight = key.endsWith(':mini-player') ? 64 : 140;
   const clamped: WindowSize = {
     width: Math.max(240, Math.min(1600, Math.round(size.width))),
-    height: Math.max(140, Math.min(1200, Math.round(size.height))),
+    height: Math.max(minHeight, Math.min(1200, Math.round(size.height))),
   };
   const map = await windowSizesStorage.getValue();
   await windowSizesStorage.setValue({
