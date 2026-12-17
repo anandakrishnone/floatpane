@@ -1,4 +1,5 @@
 import type { ShortsPlatform } from '../adapters/shorts';
+import OVERLAY_STYLES from './shorts-overlay.css?inline';
 
 export const SHORTS_OVERLAY_HOST_ID = 'floatpane-shorts-overlay-host';
 
@@ -20,221 +21,6 @@ interface PillPosition {
   bottom: number | null;
   left: number | null;
 }
-
-const OVERLAY_STYLES = `
-:host {
-  all: initial;
-  position: fixed;
-  top: 10px;
-  right: 240px;
-  z-index: 2147483640;
-  pointer-events: none;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-
-:host([data-platform="instagram-reels"]) {
-  top: 18px;
-  right: 20px;
-}
-
-:host([data-hidden="true"]) {
-  display: none !important;
-}
-
-@keyframes fp-shorts-pill-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.fp-shorts-pill {
-  box-sizing: border-box;
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 36px;
-  padding: 3px;
-  border-radius: 999px;
-  background: rgba(14, 15, 19, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24), 0 1px 2px rgba(0, 0, 0, 0.16);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  color: #f4f4f5;
-  user-select: none;
-  touch-action: none;
-  animation: fp-shorts-pill-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    background 180ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.fp-shorts-pill:hover {
-  background: rgba(14, 15, 19, 0.95);
-  border-color: rgba(255, 255, 255, 0.22);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34), 0 1px 3px rgba(0, 0, 0, 0.24);
-}
-
-.fp-shorts-pill[data-dragging="true"] {
-  cursor: grabbing;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
-}
-
-.fp-pill-pip {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px 0 9px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: #f4f4f5;
-  font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 190ms cubic-bezier(0.34, 1.45, 0.64, 1);
-}
-
-.fp-pill-pip:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.fp-pill-pip:active {
-  transform: scale(0.94);
-}
-
-.fp-pill-pip[data-floating="true"] {
-  background: #f4f4f5;
-  color: #09090b;
-}
-
-.fp-pill-pip[data-floating="true"]:hover {
-  background: #ffffff;
-}
-
-.fp-pill-pip:focus-visible,
-.fp-pill-auto:focus-visible {
-  outline: 1.5px solid rgba(255, 255, 255, 0.72);
-  outline-offset: 1px;
-}
-
-.fp-pill-divider {
-  width: 1px;
-  height: 16px;
-  background: rgba(255, 255, 255, 0.14);
-  flex-shrink: 0;
-}
-
-.fp-pill-auto {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 28px;
-  padding: 0 6px 0 9px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: rgba(244, 244, 245, 0.8);
-  font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 190ms cubic-bezier(0.34, 1.45, 0.64, 1);
-}
-
-.fp-pill-auto:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-}
-
-.fp-pill-auto:active {
-  transform: scale(0.95);
-}
-
-.fp-pill-auto[data-active="true"] {
-  color: #ffffff;
-}
-
-.fp-switch-track {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  width: 28px;
-  height: 16px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  flex-shrink: 0;
-  box-sizing: border-box;
-  transition: background 190ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 190ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.fp-pill-auto[data-active="true"] .fp-switch-track {
-  background: #f4f4f5;
-  border-color: #f4f4f5;
-}
-
-.fp-switch-thumb {
-  position: absolute;
-  top: 1px;
-  left: 1px;
-  width: 12px;
-  height: 12px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.76);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.26);
-  transition: transform 230ms cubic-bezier(0.34, 1.45, 0.64, 1),
-    width 150ms cubic-bezier(0.22, 1, 0.36, 1),
-    background 170ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.fp-pill-auto[data-active="true"] .fp-switch-thumb {
-  transform: translateX(12px);
-  background: #09090b;
-}
-
-.fp-pill-auto:active .fp-switch-thumb {
-  width: 14px;
-}
-
-.fp-pill-auto[data-active="true"]:active .fp-switch-thumb {
-  transform: translateX(10px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .fp-shorts-pill,
-  .fp-pill-pip,
-  .fp-pill-auto,
-  .fp-switch-track,
-  .fp-switch-thumb {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-`;
 
 function createFloatPaneMark(doc: Document): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
@@ -288,6 +74,8 @@ export class ShortsOverlayPill {
   private autoBtn: HTMLButtonElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private settleTimer: number | null = null;
+  private resizeRafId: number | null = null;
+  private activeDragCleanup: (() => void) | null = null;
   private customPos: { left: number; top: number } | null = null;
   private suppressNextClick = false;
   private state: ShortsOverlayState = {
@@ -303,7 +91,15 @@ export class ShortsOverlayPill {
   };
 
   private readonly onWindowResize = () => {
-    this.syncPosition();
+    if (typeof this.win.requestAnimationFrame === 'function') {
+      if (this.resizeRafId !== null) return;
+      this.resizeRafId = this.win.requestAnimationFrame(() => {
+        this.resizeRafId = null;
+        this.syncPosition();
+      });
+    } else {
+      this.syncPosition();
+    }
   };
 
   constructor(
@@ -377,6 +173,12 @@ export class ShortsOverlayPill {
   unmount(): void {
     this.doc.removeEventListener('fullscreenchange', this.onFullscreenChange);
     this.win.removeEventListener('resize', this.onWindowResize);
+    if (this.resizeRafId !== null && typeof this.win.cancelAnimationFrame === 'function') {
+      this.win.cancelAnimationFrame(this.resizeRafId);
+      this.resizeRafId = null;
+    }
+    this.activeDragCleanup?.();
+    this.activeDragCleanup = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     if (this.settleTimer !== null) {
@@ -475,12 +277,17 @@ export class ShortsOverlayPill {
       this.applyHostPosition({ top: clamped.top, left: clamped.left, right: null, bottom: null });
     };
 
-    const finishDrag = (ev: PointerEvent) => {
-      if (pointerId === null || ev.pointerId !== pointerId) return;
+    const detachDragListeners = () => {
       pointerId = null;
       this.win.removeEventListener('pointermove', onPointerMove);
       this.win.removeEventListener('pointerup', finishDrag);
       this.win.removeEventListener('pointercancel', finishDrag);
+      this.activeDragCleanup = null;
+    };
+
+    const finishDrag = (ev: PointerEvent) => {
+      if (pointerId === null || ev.pointerId !== pointerId) return;
+      detachDragListeners();
       pill.dataset.dragging = 'false';
 
       if (dragged) {
@@ -500,6 +307,7 @@ export class ShortsOverlayPill {
     pill.addEventListener('pointerdown', (ev) => {
       ev.stopPropagation();
       if (ev.button !== 0) return;
+      this.activeDragCleanup?.();
       const rect = pill.getBoundingClientRect();
       pointerId = ev.pointerId;
       startX = ev.clientX;
@@ -507,6 +315,7 @@ export class ShortsOverlayPill {
       originLeft = rect.left;
       originTop = rect.top;
       dragged = false;
+      this.activeDragCleanup = detachDragListeners;
       this.win.addEventListener('pointermove', onPointerMove);
       this.win.addEventListener('pointerup', finishDrag);
       this.win.addEventListener('pointercancel', finishDrag);
