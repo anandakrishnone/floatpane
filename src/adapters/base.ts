@@ -72,8 +72,17 @@ export function createDomSubtitleObserver(
 
     emitIfChanged();
 
+    let mutationTimer: number | null = null;
+    const scheduleEmit = () => {
+      if (mutationTimer !== null) return;
+      mutationTimer = win.setTimeout(() => {
+        mutationTimer = null;
+        emitIfChanged();
+      }, 40);
+    };
+
     const observer = new MutationObserver(() => {
-      emitIfChanged();
+      scheduleEmit();
     });
 
     const observeRoot = doc.body ?? doc.documentElement;
@@ -89,6 +98,10 @@ export function createDomSubtitleObserver(
 
     return () => {
       observer.disconnect();
+      if (mutationTimer !== null) {
+        win.clearTimeout(mutationTimer);
+        mutationTimer = null;
+      }
       win.clearInterval(interval);
     };
   };
