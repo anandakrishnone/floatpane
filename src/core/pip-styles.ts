@@ -165,9 +165,9 @@ html, body {
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   color: #ffffff;
-  font-size: var(--fp-caption-size);
+  font-size: clamp(11px, 3.1vw, var(--fp-caption-size));
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 1.32;
   text-align: center;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
   white-space: pre-wrap;
