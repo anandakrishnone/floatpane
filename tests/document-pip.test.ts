@@ -478,4 +478,78 @@ describe('DocumentPiPEngine', () => {
 
     engine.close();
   });
+
+  it('invokes onClose exactly once on Escape or host placeholder click and ignores modifier key combos', async () => {
+    const { mockWin, pipDoc } = createMockPiPWindow();
+    Object.defineProperty(window, 'documentPictureInPicture', {
+      configurable: true,
+      value: {
+        requestWindow: vi.fn().mockResolvedValue(mockWin),
+      },
+    });
+
+    const video = document.createElement('video');
+    video.muted = false;
+    document.body.appendChild(video);
+
+    const onClose = vi.fn();
+    const toggleCc = vi.fn();
+
+    const engine = new DocumentPiPEngine(window, document);
+    await engine.open({
+      session: {
+        adapterId: 'youtube',
+        presentation: 'reparent-video',
+        title: 'Shortcut Guard',
+        targetElement: video,
+        video,
+        actions: () => [
+          { id: 'captions', label: 'CC', icon: '', active: false, run: toggleCc },
+        ],
+      },
+      settings: DEFAULT_SETTINGS,
+      sizeKey: 'youtube:reparent-video',
+      onClose,
+    });
+
+    // OS/browser shortcuts (Cmd+C, Ctrl+M) must never hijack single-key PiP bindings
+    mockWin.dispatch(new KeyboardEvent('keydown', { key: 'c', metaKey: true }));
+    mockWin.dispatch(new KeyboardEvent('keydown', { key: 'm', ctrlKey: true }));
+    expect(toggleCc).not.toHaveBeenCalled();
+    expect(video.muted).toBe(false);
+
+    // Escape closes PiP and fires onClose exactly once
+    mockWin.dispatch(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(engine.isActive()).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(document.body.contains(video)).toBe(true);
+
+    // Reopen and verify clicking the host tab placeholder also fires onClose once
+    const { mockWin: mockWin2 } = createMockPiPWindow();
+    Object.defineProperty(window, 'documentPictureInPicture', {
+      configurable: true,
+      value: {
+        requestWindow: vi.fn().mockResolvedValue(mockWin2),
+      },
+    });
+    const onClose2 = vi.fn();
+    await engine.open({
+      session: {
+        adapterId: 'youtube',
+        presentation: 'reparent-video',
+        title: 'Placeholder Return',
+        targetElement: video,
+        video,
+      },
+      settings: DEFAULT_SETTINGS,
+      sizeKey: 'youtube:reparent-video',
+      onClose: onClose2,
+    });
+
+    const placeholder = document.querySelector<HTMLElement>('[data-floatpane-placeholder="true"]');
+    expect(placeholder).not.toBeNull();
+    placeholder!.click();
+    expect(engine.isActive()).toBe(false);
+    expect(onClose2).toHaveBeenCalledTimes(1);
+  });
 });
