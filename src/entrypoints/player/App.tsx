@@ -112,6 +112,27 @@ function isMacOS(): boolean {
   return typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
 }
 
+function renderRevealName(name: string) {
+  const parts = name.split(/([_.-])/);
+  return (
+    <div class="fp-name-reveal" title={name}>
+      <span class="fp-name-short" data-label={name} aria-hidden="true" />
+      <span class="fp-name-full">
+        {parts.map((part, idx) =>
+          part === '_' || part === '.' || part === '-' ? (
+            <>
+              {part}
+              <wbr key={idx} />
+            </>
+          ) : (
+            part
+          ),
+        )}
+      </span>
+    </div>
+  );
+}
+
 const RESUME_STORAGE_KEY = 'floatpane:resume:v1';
 const MAX_RESUME_ENTRIES = 40;
 
@@ -208,6 +229,9 @@ export default function App() {
   const [hudVisible, setHudVisible] = useState<boolean>(true);
   const [playlistOpen, setPlaylistOpen] = useState<boolean>(false);
   const [drawerTab, setDrawerTab] = useState<'queue' | 'recent'>('queue');
+  const [drawerExpanded, setDrawerExpanded] = useState<boolean>(false);
+  const [drawerResizing, setDrawerResizing] = useState<boolean>(false);
+  const [drawerWidth, setDrawerWidth] = useState<number | null>(null);
   const [recentFiles, setRecentFiles] = useState<RecentFileRecord[]>(() => loadRecentFilesSync());
   const [selectedRecentKeys, setSelectedRecentKeys] = useState<string[]>([]);
   const [dragQueueIdx, setDragQueueIdx] = useState<number | null>(null);
@@ -231,6 +255,8 @@ export default function App() {
   const seekThumbPosRef = useRef<HTMLSpanElement>(null);
   const seekTipRef = useRef<HTMLSpanElement>(null);
   const timeCurRef = useRef<HTMLSpanElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
+  const drawerDragRef = useRef<{ startX: number; startW: number } | null>(null);
   const boostRef = useRef<AudioBoostController | null>(null);
   const extBoostRef = useRef<AudioBoostController | null>(null);
   const mkvEngineRef = useRef<MkvStreamEngine | null>(null);
@@ -2091,29 +2117,32 @@ export default function App() {
                 type="button"
                 class={`fp-aperture ${draggingFiles ? 'dragging' : ''} ${recentFiles.length > 0 ? 'compact' : ''}`}
                 onClick={() => void openMediaPicker()}
+                onPointerMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+                  e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`);
+                }}
               >
-                <span class="fp-corner tl" aria-hidden="true" />
-                <span class="fp-corner tr" aria-hidden="true" />
-                <span class="fp-corner bl" aria-hidden="true" />
-                <span class="fp-corner br" aria-hidden="true" />
-
-                <span class="fp-aperture-play" aria-hidden="true">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14z" />
-                  </svg>
-                </span>
-                <span class="fp-aperture-title">
-                  {draggingFiles ? 'Drop to play' : 'Drop a video or audio file'}
-                </span>
-                <span class="fp-aperture-hint">
-                  {draggingFiles ? (
-                    'Video, audio, or external subtitles'
-                  ) : (
-                    <>
-                      Click to browse one or multiple files{' '}
-                      <span class="fp-hint-key">{isMacOS() ? '⌘O' : 'Ctrl+O'}</span>
-                    </>
-                  )}
+                <div class="fp-aperture-left">
+                  <span class="fp-aperture-play" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14z" />
+                    </svg>
+                  </span>
+                  <div class="fp-aperture-copy">
+                    <span class="fp-aperture-title">
+                      {draggingFiles ? 'Drop to play' : 'Drop a video or audio file'}
+                    </span>
+                    <span class="fp-aperture-hint">
+                      {draggingFiles
+                        ? 'Video, audio, or external subtitles'
+                        : 'MKV, MP4, FLAC, or subtitles · select multiple to queue'}
+                    </span>
+                  </div>
+                </div>
+                <span class="fp-aperture-cta" aria-hidden="true">
+                  <span>Browse</span>
+                  <kbd class="fp-keycap">{isMacOS() ? '⌘O' : 'Ctrl+O'}</kbd>
                 </span>
               </button>
 
@@ -2195,9 +2224,7 @@ export default function App() {
                             )}
                           </div>
                           <div class="fp-recent-info">
-                            <div class="fp-recent-name" title={rec.name}>
-                              {rec.name}
-                            </div>
+                            {renderRevealName(rec.name)}
                             <div class="fp-recent-meta">{metaParts.join(' · ') || 'Local media'}</div>
                           </div>
                           <div class="fp-recent-actions">
@@ -3117,10 +3144,70 @@ export default function App() {
         )}
       </div>
 
-      {/* VLC-style Media Library Drawer (Queue & Recent) */}
+      {/* VLC-style Floating Rounded Expandable Library Drawer (Queue & Recent) */}
       {playlistOpen && activeItem && (
-        <aside class="fp-playlist" aria-label="Media library" onClick={(e) => e.stopPropagation()}>
+        <aside
+          ref={drawerRef}
+          class={`fp-playlist ${drawerExpanded ? 'expanded' : ''} ${drawerResizing ? 'resizing' : ''}`}
+          style={drawerWidth !== null ? ({ '--drawer-w': `${drawerWidth}px` } as Record<string, string>) : undefined}
+          aria-label="Media library"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div
+            class="fp-drawer-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize media library drawer"
+            title="Drag to resize drawer"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const startW = drawerRef.current?.getBoundingClientRect().width || 324;
+              drawerDragRef.current = { startX: e.clientX, startW };
+              setDrawerResizing(true);
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              const drag = drawerDragRef.current;
+              if (!drag) return;
+              const maxW = Math.min(540, Math.round(window.innerWidth * 0.56));
+              const nextW = Math.max(280, Math.min(maxW, Math.round(drag.startW + (drag.startX - e.clientX))));
+              setDrawerWidth(nextW);
+              setDrawerExpanded(nextW >= 400);
+            }}
+            onPointerUp={(e) => {
+              if (!drawerDragRef.current) return;
+              drawerDragRef.current = null;
+              setDrawerResizing(false);
+              e.currentTarget.releasePointerCapture?.(e.pointerId);
+            }}
+            onPointerCancel={(e) => {
+              if (!drawerDragRef.current) return;
+              drawerDragRef.current = null;
+              setDrawerResizing(false);
+              e.currentTarget.releasePointerCapture?.(e.pointerId);
+            }}
+          />
           <div class="fp-playlist-head">
+            <button
+              type="button"
+              class="fp-drawer-expand-btn"
+              aria-label={drawerExpanded ? 'Collapse drawer width' : 'Expand drawer width'}
+              aria-expanded={drawerExpanded}
+              title={drawerExpanded ? 'Compact drawer' : 'Expand drawer'}
+              onClick={() => {
+                setDrawerWidth(null);
+                setDrawerExpanded((prev) => {
+                  const next = !prev;
+                  showOsd(next ? 'Drawer expanded' : 'Drawer compact');
+                  return next;
+                });
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+            </button>
             <div
               class="fp-seg-row fp-drawer-tabs"
               style={{
@@ -3230,55 +3317,57 @@ export default function App() {
                       {idx === activeIndex ? '▶' : idx + 1}
                     </span>
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div class="fp-playlist-name" title={item.name}>
-                        {item.name}
-                      </div>
-                      <div class="fp-playlist-meta">
-                        {item.isAudioOnly ? 'Audio' : 'Video'}
-                        {item.size ? ` · ${formatBytes(item.size)}` : ''}
+                      {renderRevealName(item.name)}
+                      <div class="fp-playlist-meta-row">
+                        <span class="fp-playlist-meta">
+                          {item.isAudioOnly ? 'Audio' : 'Video'}
+                          {item.size ? ` · ${formatBytes(item.size)}` : ''}
+                        </span>
+                        <span class="fp-queue-order-btns">
+                          {playlist.length > 1 && (
+                            <>
+                              <button
+                                type="button"
+                                class="fp-order-btn"
+                                aria-label={`Move ${item.name} up`}
+                                title="Move up"
+                                disabled={idx === 0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveQueueItem(idx, idx - 1);
+                                }}
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                class="fp-order-btn"
+                                aria-label={`Move ${item.name} down`}
+                                title="Move down"
+                                disabled={idx === playlist.length - 1}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveQueueItem(idx, idx + 1);
+                                }}
+                              >
+                                ↓
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            class="fp-remove-btn"
+                            aria-label={`Remove ${item.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeMediaItem(item.id);
+                            }}
+                          >
+                            ✕
+                          </button>
+                        </span>
                       </div>
                     </div>
-                    {playlist.length > 1 && (
-                      <div class="fp-queue-order-btns">
-                        <button
-                          type="button"
-                          class="fp-order-btn"
-                          aria-label={`Move ${item.name} up`}
-                          title="Move up"
-                          disabled={idx === 0}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            moveQueueItem(idx, idx - 1);
-                          }}
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          class="fp-order-btn"
-                          aria-label={`Move ${item.name} down`}
-                          title="Move down"
-                          disabled={idx === playlist.length - 1}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            moveQueueItem(idx, idx + 1);
-                          }}
-                        >
-                          ↓
-                        </button>
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      class="fp-remove-btn"
-                      aria-label={`Remove ${item.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeMediaItem(item.id);
-                      }}
-                    >
-                      ✕
-                    </button>
                   </div>
                 ))}
               </div>
@@ -3344,38 +3433,40 @@ export default function App() {
                         )}
                       </div>
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div class="fp-playlist-name" title={rec.name}>
-                          {rec.name}
-                        </div>
-                        <div class="fp-playlist-meta">
-                          {metaParts.join(' · ') || formatBytes(rec.size) || 'Local media'}
+                        {renderRevealName(rec.name)}
+                        <div class="fp-playlist-meta-row">
+                          <span class="fp-playlist-meta">
+                            {metaParts.join(' · ') || formatBytes(rec.size) || 'Local media'}
+                          </span>
+                          <span class="fp-queue-order-btns">
+                            {!alreadyQueued && (
+                              <button
+                                type="button"
+                                class="fp-queue-add-btn"
+                                aria-label={`Add ${rec.name} to queue`}
+                                title="Add to queue"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void enqueueRecentRecord(rec);
+                                }}
+                              >
+                                +
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              class="fp-remove-btn fp-recent-del"
+                              aria-label={`Remove ${rec.name} from recent`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveRecent(rec.key);
+                              }}
+                            >
+                              ✕
+                            </button>
+                          </span>
                         </div>
                       </div>
-                      {!alreadyQueued && (
-                        <button
-                          type="button"
-                          class="fp-queue-add-btn"
-                          aria-label={`Add ${rec.name} to queue`}
-                          title="Add to queue"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void enqueueRecentRecord(rec);
-                          }}
-                        >
-                          +
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        class="fp-remove-btn fp-recent-del"
-                        aria-label={`Remove ${rec.name} from recent`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRemoveRecent(rec.key);
-                        }}
-                      >
-                        ✕
-                      </button>
                     </div>
                   );
                 })
