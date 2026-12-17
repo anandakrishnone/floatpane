@@ -63,20 +63,22 @@ export default defineBackground(() => {
       if (frameId === 0) return;
 
       let frames = iframeVideosByTab.get(tabId);
-      if (!frames) {
-        frames = new Map();
-        iframeVideosByTab.set(tabId, frames);
-      }
-
       if (message.count > 0) {
+        if (!frames) {
+          frames = new Map();
+          iframeVideosByTab.set(tabId, frames);
+        }
         frames.set(frameId, {
           frameId,
           count: message.count,
           playing: message.playing,
           score: message.score,
         });
-      } else {
+      } else if (frames) {
         frames.delete(frameId);
+        if (frames.size === 0) {
+          iframeVideosByTab.delete(tabId);
+        }
       }
       return;
     }
