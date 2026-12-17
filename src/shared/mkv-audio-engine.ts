@@ -418,6 +418,7 @@ export class MkvStreamEngine {
   private subtitleKeys = new Map<number, Set<string>>();
   private textSubTrackMap = new Map<number, MkvTrackInfo>();
   private subtitleOnlyMode = false;
+  private activeSubtitleTrackNumber: number | null = null;
 
   constructor(blob: Blob, meta: MkvMetadata, video: HTMLVideoElement, callbacks: MkvEngineCallbacks = {}) {
     this.blob = blob;
@@ -469,8 +470,9 @@ export class MkvStreamEngine {
   }
 
   /** Enable streaming for embedded subtitles even when native <video> handles audio. */
-  public setSubtitleStreaming(enabled: boolean): void {
+  public setSubtitleStreaming(enabled: boolean, trackNumber: number | null = null): void {
     this.subtitleOnlyMode = enabled;
+    this.activeSubtitleTrackNumber = enabled ? trackNumber : null;
     if (enabled && !this.audioEnabled) {
       this.startPumpLoop();
       void this.primeSubtitlesAt(this.video.currentTime);
@@ -614,9 +616,19 @@ export class MkvStreamEngine {
     await this.pump(gen, true);
   }
 
+  private getWantedSubtitleTracks(): number[] {
+    if (
+      this.activeSubtitleTrackNumber !== null &&
+      this.textSubTrackMap.has(this.activeSubtitleTrackNumber)
+    ) {
+      return [this.activeSubtitleTrackNumber];
+    }
+    return [...this.textSubTrackMap.keys()];
+  }
+
   public async primeSubtitlesAt(timeSec: number): Promise<void> {
     if (this.textSubTrackMap.size === 0) return;
-    const wanted = new Set<number>(this.textSubTrackMap.keys());
+    const wanted = new Set<number>(this.getWantedSubtitleTracks());
     // Look back 6 seconds so multi-second subtitle cues spanning a cluster boundary appear immediately
     let off = findClusterOffsetForTime(this.meta, Math.max(0, timeSec - 6));
     for (let i = 0; i < 3; i += 1) {
@@ -723,7 +735,7 @@ export class MkvStreamEngine {
         this.nextReadOffset = findClusterOffsetForTime(this.meta, Math.max(0, target - 1));
         this.eof = false;
       }
-      const wanted = new Set<number>(this.textSubTrackMap.keys());
+      const wanted = new Set<number>(this.getWantedSubtitleTracks());
       let safety = 0;
       while (gen === this.generation && !this.eof && safety < 4) {
         safety += 1;
@@ -746,7 +758,10 @@ export class MkvStreamEngine {
     }
     this.pumping = true;
     try {
-      const wanted = new Set<number>([this.activeAudioTrack.trackNumber, ...this.textSubTrackMap.keys()]);
+      const wanted = new Set<number>([
+        this.activeAudioTrack.trackNumber,
+        ...(this.subtitleOnlyMode ? this.getWantedSubtitleTracks() : []),
+      ]);
       let safety = 0;
 
       while (gen === this.generation && !this.eof && !this.video.paused && safety < 10) {
@@ -860,7 +875,7 @@ export class MkvStreamEngine {
   }
 
   private ingestSubtitlePackets(packets: MkvPacket[]): void {
-    let changed = false;
+    let activeChanged = false;
     for (const pkt of packets) {
       const subTrack = this.textSubTrackMap.get(pkt.trackNumber);
       if (!subTrack) continue;
@@ -873,13 +888,28 @@ export class MkvStreamEngine {
       if (seen.has(key)) continue;
       seen.add(key);
       const list = this.subtitleCues.get(pkt.trackNumber)!;
-      list.push({ start, end, text });
-      changed = true;
-    }
-    if (changed) {
-      for (const list of this.subtitleCues.values()) {
-        list.sort((a, b) => a.start - b.start);
+      const cue: SubtitleCue = { start, end, text };
+      // O(1) tail-append for chronological cues; binary insert only when out-of-order
+      if (list.length === 0 || list[list.length - 1]!.start <= start) {
+        list.push(cue);
+      } else {
+        let lo = 0;
+        let hi = list.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (list[mid]!.start <= start) lo = mid + 1;
+          else hi = mid;
+        }
+        list.splice(lo, 0, cue);
       }
+      if (
+        this.activeSubtitleTrackNumber === null ||
+        pkt.trackNumber === this.activeSubtitleTrackNumber
+      ) {
+        activeChanged = true;
+      }
+    }
+    if (activeChanged) {
       this.callbacks.onSubtitlesUpdated?.();
     }
   }
