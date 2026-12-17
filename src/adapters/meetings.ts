@@ -91,7 +91,7 @@ export const meetingsAdapter: SiteAdapter = {
     const platform = detectMeetingPlatform(ctx.url);
     if (!platform) return null;
 
-    const best = findBestVideo(ctx.doc, ctx.win);
+    const best = ctx.bestVideo !== undefined ? ctx.bestVideo : findBestVideo(ctx.doc, ctx.win);
     const controls = findMeetingControls(ctx.doc, platform);
     const hasControls = Boolean(controls.mic || controls.camera || controls.leave);
 
