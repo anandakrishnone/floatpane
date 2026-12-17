@@ -133,7 +133,7 @@ export const youtubeAdapter: SiteAdapter = {
     const mainCandidate = doc.querySelector<HTMLVideoElement>('video.html5-main-video');
     const video =
       (mainCandidate && isVideoPlayable(mainCandidate, win) ? mainCandidate : null) ??
-      findBestVideo(doc, win)?.video ??
+      (ctx.bestVideo !== undefined ? ctx.bestVideo?.video : findBestVideo(doc, win)?.video) ??
       null;
     if (!video) return null;
 
@@ -237,7 +237,15 @@ export const youtubeAdapter: SiteAdapter = {
         ],
         {
           win,
-          getRoot: () => doc.querySelector('#movie_player') ?? doc,
+          getRoot: () =>
+            doc.querySelector('#movie_player .ytp-caption-window-container') ??
+            doc.querySelector('#movie_player') ??
+            doc,
+          getToggleElement: () =>
+            queryFirst<HTMLElement>(doc, [
+              '#movie_player .ytp-subtitles-button',
+              '.ytp-subtitles-button',
+            ]),
           isEnabled: () => {
             const ccBtn = queryFirst<HTMLElement>(doc, [
               '#movie_player .ytp-subtitles-button',
