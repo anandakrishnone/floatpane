@@ -55,11 +55,20 @@ export default defineContentScript({
       const message = rawMessage as RuntimeMessage | undefined;
       if (!message || message.type !== 'FRAME_TRIGGER_VIDEO_PIP') return;
 
+      if (videoPiP.isActive()) {
+        return videoPiP
+          .close()
+          .then(() => ({ ok: true }))
+          .catch(() => ({ ok: false }));
+      }
+
       const best = findBestVideo(document, window);
       if (!best) return Promise.resolve({ ok: false });
 
       return videoPiP
-        .open(best.video)
+        .open(best.video, null, 10, () => {
+          void sendRuntimeMessage({ type: 'PIP_STATE_CHANGED', active: false, mode: 'none' });
+        })
         .then((ok) => ({ ok }))
         .catch(() => ({ ok: false }));
     };
