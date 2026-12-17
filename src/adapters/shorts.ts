@@ -77,7 +77,9 @@ export function findActiveShortVideo(
     }
   }
 
-  const videos = findAllVideos(doc);
+  const lightVideos = doc.getElementsByTagName('video');
+  const videos: HTMLVideoElement[] =
+    lightVideos.length > 0 ? Array.from(lightVideos) : findAllVideos(doc);
   if (videos.length === 0) return null;
 
   const viewportH = win.innerHeight || 800;
@@ -525,26 +527,42 @@ export class ShortsAutoScroller {
     navigateShortOrReel(this.doc, this.win, platform, 'next', { instant: this.doc.hidden });
   }
 
+  private readonly onCapturePlay = (ev: Event) => {
+    if (!this.enabled) return;
+    const target = ev.target;
+    if (target instanceof HTMLVideoElement) {
+      this.bindVideo(target);
+      this.inspectVideoProgress(target);
+    }
+  };
+
   private start(): void {
     const initial = this.getVideo();
     this.bindVideo(initial);
     if (initial) this.inspectVideoProgress(initial);
 
     if (this.pollTimer !== null) return;
-    // Lightweight watcher re-binds when Instagram swaps to a new <video> node and catches any missed ticks
+    this.doc.addEventListener('play', this.onCapturePlay, true);
+    // Low-frequency fallback watcher (skips DOM scan while bound video is connected & playing)
     this.pollTimer = this.win.setInterval(() => {
       if (!this.enabled) return;
       if (!this.getPlatform()) return;
+
+      if (this.boundVideo && this.boundVideo.isConnected && !this.boundVideo.paused && !this.boundVideo.ended) {
+        this.inspectVideoProgress(this.boundVideo);
+        return;
+      }
 
       const video = this.getVideo();
       this.bindVideo(video);
       if (video) {
         this.inspectVideoProgress(video);
       }
-    }, 300);
+    }, 1000);
   }
 
   stop(): void {
+    this.doc.removeEventListener('play', this.onCapturePlay, true);
     if (this.pollTimer !== null) {
       this.win.clearInterval(this.pollTimer);
       this.pollTimer = null;
@@ -649,6 +667,9 @@ export const shortsAdapter: SiteAdapter = {
 
     const observeActiveVideo = (onVideoChange: (nextVideo: HTMLVideoElement) => void) => {
       const checkForActiveVideo = () => {
+        if (currentVideo.isConnected && !currentVideo.paused && !currentVideo.ended) {
+          return;
+        }
         const candidate = findActiveShortVideo(ctx.doc, ctx.win, platform);
         if (
           candidate &&
@@ -673,7 +694,7 @@ export const shortsAdapter: SiteAdapter = {
       };
 
       ctx.doc.addEventListener('play', onCapturePlay, true);
-      const interval = ctx.win.setInterval(checkForActiveVideo, 350);
+      const interval = ctx.win.setInterval(checkForActiveVideo, 1000);
 
       return () => {
         ctx.doc.removeEventListener('play', onCapturePlay, true);
@@ -700,6 +721,7 @@ export const shortsAdapter: SiteAdapter = {
               {
                 win: ctx.win,
                 getRoot: () => ctx.doc.querySelector('#shorts-player'),
+                getToggleElement: () => findYouTubeShortsCaptionButton(ctx.doc),
                 isEnabled: () => {
                   const ccBtn = findYouTubeShortsCaptionButton(ctx.doc);
                   if (!ccBtn || isElementDisabled(ccBtn)) return false;
