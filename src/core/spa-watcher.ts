@@ -2,7 +2,9 @@ export type RouteChangeHandler = (nextUrl: URL, prevUrl: URL) => void;
 
 /**
  * Watches client-side SPA route transitions safely from an ISOLATED world content script.
- * Does not rely on patching MAIN-world window.history.pushState (which isolated worlds cannot see).
+ * On Chromium 102+, uses the native Navigation API (`navigatesuccess`) with zero DOM
+ * observers and zero polling intervals. Falls back to `<head>` observation + visibility-gated
+ * polling only on browsers without `window.navigation`.
  */
 export class SpaWatcher {
   private currentHref: string;
@@ -27,23 +29,30 @@ export class SpaWatcher {
     this.win.addEventListener('hashchange', this.handleEvent);
     this.win.addEventListener('yt-navigate-finish', this.handleEvent);
 
-    // Navigation API (Chromium 102+)
+    // Native Navigation API (Chromium 102+): zero DOM observers, zero timers
     const nav = (this.win as Window & { navigation?: EventTarget }).navigation;
-    nav?.addEventListener?.('navigatesuccess', this.handleEvent);
+    if (nav && typeof nav.addEventListener === 'function') {
+      nav.addEventListener('navigatesuccess', this.handleEvent);
+      return;
+    }
 
-    // Debounced MutationObserver on <head> title / body mutations catches React/Next/Spotify/Netflix SPA swaps
-    if (this.doc.documentElement) {
+    // Fallback for Firefox / browsers without Navigation API: observe <head> title changes only
+    const headTarget = this.doc.head ?? this.doc.querySelector('title');
+    if (headTarget) {
       this.observer = new MutationObserver(() => {
         this.scheduleCheck();
       });
-      this.observer.observe(this.doc.documentElement, {
+      this.observer.observe(headTarget, {
         childList: true,
         subtree: true,
+        characterData: true,
       });
     }
 
-    // Low-frequency fallback check for silent replaceState updates
-    this.pollTimer = this.win.setInterval(() => this.checkUrl(), 1500);
+    // Low-frequency fallback paused automatically while the tab is hidden
+    this.pollTimer = this.win.setInterval(() => {
+      if (!this.doc.hidden) this.checkUrl();
+    }, 2000);
   }
 
   stop(): void {
