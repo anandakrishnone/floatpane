@@ -867,7 +867,8 @@ function parseBlockPackets(
 
 /**
  * Streaming Cluster reader backed by random-access `Blob.slice()`.
- * Skips unwanted video frame payloads completely without copying them.
+ * Uses a compact rolling window and skips unwanted track payloads (e.g. 4K video frames)
+ * directly by byte offset without reading their bytes into JS memory.
  */
 export async function readNextClusterPackets(
   blob: Blob,
@@ -890,81 +891,134 @@ export async function readNextClusterPackets(
 
     if (idInfo.id === ID_CLUSTER) {
       const clusterDataStart = offset + hdrLen;
-      // Unknown-size clusters are capped at 12 MB per step and scanned until next Cluster ID
       const clusterSize = sizeInfo.unknown
         ? Math.min(blob.size - clusterDataStart, 12 * 1024 * 1024)
         : Math.min(sizeInfo.value, blob.size - clusterDataStart);
       const clusterEnd = clusterDataStart + clusterSize;
 
-      // Read cluster in 2 MB buffered windows so even huge 4K clusters stay memory-safe
-      const buf = await readSlice(blob, clusterDataStart, clusterSize);
-      let pos = 0;
+      // Small clusters (<= 64 KB) read in 1 slice; large multi-MB 4K clusters stream in 64 KB windows
+      // and jump straight past unwanted video frame payloads without allocating or reading them.
+      const WINDOW_BYTES = 64 * 1024;
+      let winBuf: Uint8Array = new Uint8Array(0);
+      let winStart = -1;
+
+      const ensureRange = async (absStart: number, len: number): Promise<{ buf: Uint8Array; off: number } | null> => {
+        const clampedLen = Math.min(len, clusterEnd - absStart);
+        if (clampedLen <= 0) return null;
+        if (
+          winStart >= 0 &&
+          absStart >= winStart &&
+          absStart + clampedLen <= winStart + winBuf.length
+        ) {
+          return { buf: winBuf, off: absStart - winStart };
+        }
+        const readLen = Math.min(clusterEnd - absStart, Math.max(WINDOW_BYTES, clampedLen));
+        winBuf = await readSlice(blob, absStart, readLen);
+        winStart = absStart;
+        if (winBuf.length === 0) return null;
+        return { buf: winBuf, off: 0 };
+      };
+
+      let filePos = clusterDataStart;
       let clusterTimeSec = 0;
 
-      while (pos + 2 < buf.length) {
-        const cid = readElementId(buf, pos);
+      while (filePos + 2 < clusterEnd) {
+        const headWin = await ensureRange(filePos, 32);
+        if (!headWin) break;
+        const cid = readElementId(headWin.buf, headWin.off);
         if (!cid) break;
         if (sizeInfo.unknown && (cid.id === ID_CLUSTER || cid.id === ID_CUES)) {
           return {
             packets,
-            nextOffset: clusterDataStart + pos,
+            nextOffset: filePos,
             clusterTimeSec,
             eof: false,
           };
         }
-        const csz = readVint(buf, pos + cid.length);
+        const csz = readVint(headWin.buf, headWin.off + cid.length);
         if (!csz || csz.unknown) break;
-        const ds = pos + cid.length + csz.length;
-        const de = Math.min(buf.length, ds + csz.value);
+        const ds = filePos + cid.length + csz.length;
+        const de = Math.min(clusterEnd, ds + csz.value);
+        const payloadLen = de - ds;
 
         if (cid.id === ID_CLUSTER_TIMESTAMP) {
-          clusterTimeSec = readUint(buf, ds, de - ds) * scaleSec;
+          const tsWin = await ensureRange(ds, payloadLen);
+          if (tsWin) {
+            clusterTimeSec = readUint(tsWin.buf, tsWin.off, Math.min(payloadLen, tsWin.buf.length - tsWin.off)) * scaleSec;
+          }
         } else if (cid.id === ID_SIMPLE_BLOCK) {
-          const parsed = parseBlockPackets(
-            buf,
-            ds,
-            de,
-            clusterTimeSec,
-            scaleSec,
-            wantedTracks,
-            offset,
-          );
-          for (const p of parsed) packets.push(p);
+          // Peek only the block's track VINT header before deciding whether to read the payload
+          const probe = await ensureRange(ds, Math.min(16, payloadLen));
+          const trackV = probe ? readVint(probe.buf, probe.off) : null;
+          if (trackV && wantedTracks.has(trackV.value)) {
+            const blkWin = await ensureRange(ds, payloadLen);
+            if (blkWin) {
+              const endOff = Math.min(blkWin.buf.length, blkWin.off + payloadLen);
+              const parsed = parseBlockPackets(
+                blkWin.buf,
+                blkWin.off,
+                endOff,
+                clusterTimeSec,
+                scaleSec,
+                wantedTracks,
+                offset,
+              );
+              for (const p of parsed) packets.push(p);
+            }
+          }
         } else if (cid.id === ID_BLOCK_GROUP) {
           let bp = ds;
-          let blockStart = -1;
-          let blockEnd = -1;
+          let blockDs = -1;
+          let blockLen = 0;
+          let blockWanted = false;
           let blockDurSec: number | undefined;
           while (bp + 2 < de) {
-            const bid = readElementId(buf, bp);
+            const bHead = await ensureRange(bp, 24);
+            if (!bHead) break;
+            const bid = readElementId(bHead.buf, bHead.off);
             if (!bid) break;
-            const bsz = readVint(buf, bp + bid.length);
+            const bsz = readVint(bHead.buf, bHead.off + bid.length);
             if (!bsz || bsz.unknown) break;
             const bds = bp + bid.length + bsz.length;
             const bde = Math.min(de, bds + bsz.value);
+            const bLen = bde - bds;
             if (bid.id === ID_BLOCK) {
-              blockStart = bds;
-              blockEnd = bde;
+              const probe = await ensureRange(bds, Math.min(16, bLen));
+              const tv = probe ? readVint(probe.buf, probe.off) : null;
+              if (tv && wantedTracks.has(tv.value)) {
+                blockDs = bds;
+                blockLen = bLen;
+                blockWanted = true;
+              }
             } else if (bid.id === ID_BLOCK_DURATION) {
-              blockDurSec = readUint(buf, bds, bde - bds) * scaleSec;
+              const durWin = await ensureRange(bds, bLen);
+              if (durWin) {
+                blockDurSec =
+                  readUint(durWin.buf, durWin.off, Math.min(bLen, durWin.buf.length - durWin.off)) *
+                  scaleSec;
+              }
             }
             bp = bde;
           }
-          if (blockStart >= 0 && blockEnd > blockStart) {
-            const parsed = parseBlockPackets(
-              buf,
-              blockStart,
-              blockEnd,
-              clusterTimeSec,
-              scaleSec,
-              wantedTracks,
-              offset,
-              blockDurSec,
-            );
-            for (const p of parsed) packets.push(p);
+          if (blockWanted && blockDs >= 0 && blockLen > 0) {
+            const blkWin = await ensureRange(blockDs, blockLen);
+            if (blkWin) {
+              const endOff = Math.min(blkWin.buf.length, blkWin.off + blockLen);
+              const parsed = parseBlockPackets(
+                blkWin.buf,
+                blkWin.off,
+                endOff,
+                clusterTimeSec,
+                scaleSec,
+                wantedTracks,
+                offset,
+                blockDurSec,
+              );
+              for (const p of parsed) packets.push(p);
+            }
           }
         }
-        pos = de;
+        filePos = de;
       }
 
       return {
