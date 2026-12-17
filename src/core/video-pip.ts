@@ -61,6 +61,7 @@ export function getLiveDvrWindow(doc: Document, video: HTMLVideoElement): LiveDv
 
 export class VideoPiPEngine {
   private activeVideo: HTMLVideoElement | null = null;
+  private activeOnClose: VideoPiPCloseCallback | null = null;
   private onLeaveCleanup: (() => void) | null = null;
   private observeCleanup: (() => void) | null = null;
   private mediaSyncCleanup: (() => void) | null = null;
@@ -88,22 +89,12 @@ export class VideoPiPEngine {
 
     unlockVideoForPiP(video);
 
-    if (this.doc.pictureInPictureElement === video) {
-      this.startMediaSessionSync(video, session ?? null, seekSeconds);
-      return true;
-    }
-
-    await video.requestPictureInPicture();
-    this.activeVideo = video;
-    this.registerMediaSessionActions(video, session ?? null, seekSeconds);
-    this.startMediaSessionSync(video, session ?? null, seekSeconds);
-
     const bindLeaveListener = (targetVideo: HTMLVideoElement) => {
       this.onLeaveCleanup?.();
       const handleLeave = () => {
         if (this.swappingVideo) return;
         if (this.activeVideo === targetVideo) {
-          this.cleanup(onClose);
+          this.cleanup();
         }
       };
       targetVideo.addEventListener('leavepictureinpicture', handleLeave, { once: true });
@@ -111,6 +102,21 @@ export class VideoPiPEngine {
         targetVideo.removeEventListener('leavepictureinpicture', handleLeave);
       };
     };
+
+    if (this.doc.pictureInPictureElement === video) {
+      this.activeVideo = video;
+      if (onClose) this.activeOnClose = onClose;
+      bindLeaveListener(video);
+      this.registerMediaSessionActions(video, session ?? null, seekSeconds);
+      this.startMediaSessionSync(video, session ?? null, seekSeconds);
+      return true;
+    }
+
+    await video.requestPictureInPicture();
+    this.activeVideo = video;
+    this.activeOnClose = onClose ?? null;
+    this.registerMediaSessionActions(video, session ?? null, seekSeconds);
+    this.startMediaSessionSync(video, session ?? null, seekSeconds);
 
     bindLeaveListener(video);
 
@@ -359,7 +365,7 @@ export class VideoPiPEngine {
     }
   }
 
-  private cleanup(onClose?: VideoPiPCloseCallback): void {
+  private cleanup(): void {
     this.swappingVideo = false;
     this.mediaSyncCleanup?.();
     this.mediaSyncCleanup = null;
@@ -368,6 +374,8 @@ export class VideoPiPEngine {
     this.observeCleanup?.();
     this.observeCleanup = null;
     this.activeVideo = null;
+    const onClose = this.activeOnClose;
+    this.activeOnClose = null;
     onClose?.();
   }
 }
