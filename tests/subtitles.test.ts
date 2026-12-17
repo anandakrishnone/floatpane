@@ -61,4 +61,28 @@ Dialogue: 0,0:00:10.00,0:00:13.50,Default,,0,0,0,,{\\an8}Line One\\NLine Two, wi
     expect(track.format).toBe('srt');
     expect(track.cues).toHaveLength(1);
   });
+
+  it('binary-searches large sorted cue lists accurately including overlapping long and short cues', () => {
+    const cues: Array<{ start: number; end: number; text: string }> = [];
+    for (let i = 0; i < 2000; i += 1) {
+      const start = i * 3;
+      cues.push({ start, end: start + 2.2, text: `Line ${i}` });
+      // Inject an overlapping long caption banner spanning multiple subsequent short cues
+      if (i === 500) {
+        cues.push({ start: start + 0.5, end: start + 65, text: 'Long sign overlay' });
+      }
+    }
+
+    expect(findActiveCueText(cues, -1)).toBe('');
+    expect(findActiveCueText(cues, 0)).toBe('Line 0');
+    expect(findActiveCueText(cues, 2.2)).toBe('Line 0');
+    expect(findActiveCueText(cues, 2.5)).toBe('');
+    // At t = 1530.5 (i = 510), both the long banner from i=500 and short cue 510 are active
+    expect(findActiveCueText(cues, 1530.5)).toBe('Long sign overlay\nLine 510');
+    // Between short cues 510 and 511, only the long banner remains active
+    expect(findActiveCueText(cues, 1532.5)).toBe('Long sign overlay');
+    // Tail cue lookup
+    expect(findActiveCueText(cues, 5997.5)).toBe('Line 1999');
+    expect(findActiveCueText(cues, 6010)).toBe('');
+  });
 });
