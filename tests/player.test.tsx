@@ -489,11 +489,19 @@ describe('Local Media Player (VLC mode)', () => {
       Object.defineProperty(mediaInput, 'files', { value: [f4], configurable: true });
       fireEvent.change(mediaInput);
 
-      // Open Queue drawer
+      // Open Queue drawer and verify expandable width toggle + hover full-name reveal structure
       fireEvent.click(screen.getByRole('button', { name: 'Queue and recent files' }));
       await waitFor(() => {
         expect(screen.getByText('Queue (4)')).toBeInTheDocument();
       });
+      const drawerEl = screen.getByRole('complementary', { name: 'Media library' });
+      const expandBtn = screen.getByRole('button', { name: 'Expand drawer width' });
+      expect(drawerEl.className).not.toContain('expanded');
+      fireEvent.click(expandBtn);
+      expect(drawerEl.className).toContain('expanded');
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse drawer width' }));
+      expect(drawerEl.className).not.toContain('expanded');
+      expect(drawerEl.querySelectorAll('.fp-name-reveal .fp-name-short').length).toBeGreaterThanOrEqual(4);
 
       // Reorder Ep01.mp4 down by 1 -> Ep01.mp4 remains the active playing file
       fireEvent.click(screen.getByRole('button', { name: 'Move Ep01.mp4 down' }));
