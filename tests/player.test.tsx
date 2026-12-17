@@ -505,6 +505,20 @@ describe('Local Media Player (VLC mode)', () => {
       await waitFor(() => {
         expect(container.querySelector('.fp-file-title')?.textContent).toBe('Ep03.mp4');
       });
+
+      // Removing an earlier item in the queue keeps the active later item (Ep03.mp4) playing
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Ep02.mp4' }));
+      await waitFor(() => {
+        expect(screen.getByText('Queue (3)')).toBeInTheDocument();
+      });
+      expect(container.querySelector('.fp-file-title')?.textContent).toBe('Ep03.mp4');
+
+      // OS/browser modifier shortcuts (Cmd+R, Ctrl+C, Ctrl+A) must never hijack player keys
+      fireEvent.keyDown(window, { key: 'r', metaKey: true });
+      fireEvent.keyDown(window, { key: 'c', ctrlKey: true });
+      fireEvent.keyDown(window, { key: 'a', ctrlKey: true });
+      expect(screen.getByText('Queue (3)')).toBeInTheDocument();
+
       fireEvent.keyDown(window, { key: 'P', shiftKey: true });
       await waitFor(() => {
         expect(container.querySelector('.fp-file-title')?.textContent).toBe('Ep01.mp4');
