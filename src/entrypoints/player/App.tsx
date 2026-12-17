@@ -108,6 +108,10 @@ function isAudioFile(file: File): boolean {
   return /\.(mp3|wav|flac|m4a|aac|ogg|opus)$/i.test(file.name);
 }
 
+function isMacOS(): boolean {
+  return typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
+}
+
 const RESUME_STORAGE_KEY = 'floatpane:resume:v1';
 const MAX_RESUME_ENTRIES = 40;
 
@@ -243,6 +247,7 @@ export default function App() {
   const mkvMetaRef = useRef<MkvMetadata | null>(mkvMeta);
   const volumeRef = useRef<number>(volume);
   const mutedRef = useRef<boolean>(muted);
+  const openMenuRef = useRef<'none' | 'subs' | 'audio' | 'more'>(openMenu);
 
   subTracksRef.current = subTracks;
   activeSubIdRef.current = activeSubId;
@@ -258,6 +263,7 @@ export default function App() {
   mkvMetaRef.current = mkvMeta;
   volumeRef.current = volume;
   mutedRef.current = muted;
+  openMenuRef.current = openMenu;
 
   const activeItem = playlist[activeIndex] ?? null;
   const activeItemRef = useRef<LocalMediaItem | null>(null);
@@ -295,7 +301,7 @@ export default function App() {
     if (hideHudTimer.current) window.clearTimeout(hideHudTimer.current);
     hideHudTimer.current = window.setTimeout(() => {
       const vid = videoRef.current;
-      if (vid && !vid.paused && openMenu === 'none') {
+      if (vid && !vid.paused && openMenuRef.current === 'none') {
         setHudVisible(false);
       }
     }, 2400);
@@ -304,7 +310,7 @@ export default function App() {
   // Load saved FloatPane settings, recent files & initialize Frameless PiP + Auto-PiP engines
   useEffect(() => {
     videoPiPRef.current = new VideoPiPEngine(document);
-    autoPiPRef.current = new AutoPiPManager();
+    autoPiPRef.current = new AutoPiPManager(document, window);
     void getSettings().then(setSettings).catch(() => undefined);
     void loadRecentFiles().then(setRecentFiles).catch(() => undefined);
     let unwatch: (() => void) | null = null;
@@ -1418,8 +1424,17 @@ export default function App() {
       if (!removed) return prev;
       URL.revokeObjectURL(removed.url);
       const next = prev.filter((i) => i.id !== id);
-      if (activeIndex >= next.length) {
-        setActiveIndex(Math.max(0, next.length - 1));
+      if (next.length === 0) {
+        setActiveIndex(0);
+        setCurrentTime(0);
+        setDuration(0);
+        void closeFramelessPiP();
+      } else {
+        setActiveIndex((cur) => {
+          if (idx < cur) return cur - 1;
+          if (cur >= next.length) return next.length - 1;
+          return cur;
+        });
       }
       return next;
     });
@@ -1662,6 +1677,7 @@ export default function App() {
         void openMediaPicker();
         return;
       }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (!activeItem) return;
       if (e.key === ' ' || k === 'k') {
         e.preventDefault();
@@ -1892,6 +1908,7 @@ export default function App() {
         onMouseMove={wakeHud}
         onWheel={(e) => {
           if (!activeItem) return;
+          if ((e.target as HTMLElement | null)?.closest('.fp-popover')) return;
           e.preventDefault();
           const delta = e.deltaY < 0 ? 0.05 : -0.05;
           applyVolume((mutedRef.current ? 0 : volumeRef.current) + delta, true);
@@ -1940,7 +1957,8 @@ export default function App() {
                     'Video, audio, or external subtitles'
                   ) : (
                     <>
-                      Click to browse one or multiple files <span class="fp-hint-key">⌘O</span>
+                      Click to browse one or multiple files{' '}
+                      <span class="fp-hint-key">{isMacOS() ? '⌘O' : 'Ctrl+O'}</span>
                     </>
                   )}
                 </span>
@@ -2354,7 +2372,7 @@ export default function App() {
                   type="button"
                   class="fp-icon-btn"
                   aria-label="Open media files"
-                  title="Add files to queue (⌘O)"
+                  title={`Add files to queue (${isMacOS() ? '⌘O' : 'Ctrl+O'})`}
                   onClick={() => void openMediaPicker(false)}
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
