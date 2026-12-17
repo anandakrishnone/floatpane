@@ -68,7 +68,7 @@ export const livestreamAdapter: SiteAdapter = {
       }
     }
 
-    const best = findBestVideo(doc, win);
+    const best = ctx.bestVideo !== undefined ? ctx.bestVideo : findBestVideo(doc, win);
     if (!best) return null;
 
     const chatEl = findStreamChat(doc);
