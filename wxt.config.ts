@@ -12,7 +12,7 @@ export default defineConfig({
     short_name: 'FloatPane',
     description:
       'Float any video, call, music strip, or picked webpage area in Picture-in-Picture across YouTube, Netflix, JioHotstar, ZEE5 & more.',
-    version: '0.1.0',
+    version: '0.2.0',
     permissions: ['storage', 'activeTab'],
     host_permissions: ['<all_urls>'],
     icons: {
