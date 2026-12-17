@@ -1,23 +1,55 @@
 import { getTextTrimmed, queryFirst } from '../shared/dom';
-import { isElementHidden } from '../core/video-finder';
 
 export interface DomSubtitleObserverOptions {
   win?: Window;
   getRoot?: () => ParentNode | null;
+  getToggleElement?: () => Element | null;
   isEnabled?: () => boolean;
 }
 
+type CheckVisEl = Element & {
+  checkVisibility?: (options?: {
+    checkOpacity?: boolean;
+    checkVisibilityCSS?: boolean;
+  }) => boolean;
+};
+
 function isCaptionNodeHidden(el: Element, win: Window): boolean {
-  if (isElementHidden(el, win)) return true;
+  const checkVis = (el as CheckVisEl).checkVisibility;
+  if (typeof checkVis === 'function') {
+    try {
+      return !checkVis.call(el, { checkOpacity: true, checkVisibilityCSS: true });
+    } catch {
+      // Fall through to single-pass ancestor check
+    }
+  }
+
   let node: Element | null = el;
+  let checkedSelfVisibility = false;
   while (node) {
+    if (node instanceof HTMLElement && (node.hidden || node.hasAttribute('hidden'))) {
+      return true;
+    }
     try {
       const style = win.getComputedStyle(node);
-      if (style.opacity === '0') return true;
+      if (style.display === 'none' || style.opacity === '0') {
+        return true;
+      }
+      if (!checkedSelfVisibility) {
+        checkedSelfVisibility = true;
+        if (style.visibility === 'hidden' || style.visibility === 'collapse') {
+          return true;
+        }
+      }
     } catch {
       // Ignore detached style read
     }
-    node = node.parentElement;
+    if (node.parentElement) {
+      node = node.parentElement;
+    } else {
+      const root = node.getRootNode?.();
+      node = root instanceof ShadowRoot ? root.host : null;
+    }
   }
   return false;
 }
@@ -85,16 +117,34 @@ export function createDomSubtitleObserver(
       scheduleEmit();
     });
 
-    const observeRoot = doc.body ?? doc.documentElement;
+    const scopedRoot = options.getRoot?.();
+    const observeRoot =
+      scopedRoot instanceof Element ? scopedRoot : (doc.body ?? doc.documentElement);
+    const isScoped = scopedRoot instanceof Element;
+
     if (observeRoot) {
       observer.observe(observeRoot, {
         childList: true,
         subtree: true,
         characterData: true,
+        ...(isScoped
+          ? {
+              attributes: true,
+              attributeFilter: ['aria-pressed', 'aria-checked', 'hidden', 'style'],
+            }
+          : {}),
       });
     }
 
-    const interval = win.setInterval(emitIfChanged, 250);
+    const toggleEl = options.getToggleElement?.();
+    if (toggleEl && (!observeRoot || !observeRoot.contains(toggleEl))) {
+      observer.observe(toggleEl, {
+        attributes: true,
+        attributeFilter: ['aria-pressed', 'aria-checked', 'disabled', 'aria-disabled'],
+      });
+    }
+
+    const interval = win.setInterval(emitIfChanged, isScoped ? 1000 : 300);
 
     return () => {
       observer.disconnect();
