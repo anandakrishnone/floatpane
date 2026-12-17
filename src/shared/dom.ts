@@ -5,6 +5,7 @@ export function collectElementsDeep<T extends Element = Element>(
 ): T[] {
   const results: T[] = [];
   const seen = new Set<Element>();
+  const ownerDoc = root instanceof Document ? root : (root.ownerDocument ?? document);
 
   const walk = (node: Document | ShadowRoot | Element, depth: number) => {
     if (depth > maxDepth) return;
@@ -20,18 +21,18 @@ export function collectElementsDeep<T extends Element = Element>(
       // Invalid selector or detached root
     }
 
-    let all: NodeListOf<Element> | HTMLCollection | null = null;
+    if (depth >= maxDepth) return;
     try {
-      all = node.querySelectorAll('*');
-    } catch {
-      all = null;
-    }
-    if (!all) return;
-
-    for (const child of all) {
-      if (child.shadowRoot) {
-        walk(child.shadowRoot, depth + 1);
+      const walker = ownerDoc.createTreeWalker(node, NodeFilter.SHOW_ELEMENT);
+      let current = walker.nextNode() as Element | null;
+      while (current) {
+        if (current.shadowRoot) {
+          walk(current.shadowRoot, depth + 1);
+        }
+        current = walker.nextNode() as Element | null;
       }
+    } catch {
+      // Ignore detached or restricted roots
     }
   };
 
@@ -52,15 +53,6 @@ export function queryFirst<T extends Element = HTMLElement>(
     }
   }
   return null;
-}
-
-export function isElementVisible(el: Element): boolean {
-  const style = window.getComputedStyle(el);
-  if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
-    return false;
-  }
-  const rect = el.getBoundingClientRect();
-  return rect.width > 4 && rect.height > 4;
 }
 
 export function describeElement(el: Element): string {
