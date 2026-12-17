@@ -6,6 +6,7 @@ import {
   saveSettings,
   saveWindowSize,
   updateSiteOverride,
+  watchSettings,
 } from '../src/shared/storage';
 import { DEFAULT_SETTINGS, resolveSiteConfig } from '../src/types/settings';
 
@@ -48,5 +49,17 @@ describe('storage', () => {
     await saveWindowSize('music:mini-player', { width: 392, height: 84 });
     const miniSize = await getSavedWindowSize('music:mini-player');
     expect(miniSize).toEqual({ width: 392, height: 84 });
+  });
+
+  it('notifies watchSettings listeners when sync settings change and cleans up on unsubscribe', async () => {
+    const seen: number[] = [];
+    const unwatch = watchSettings((next) => seen.push(next.seekSeconds));
+
+    await saveSettings({ seekSeconds: 20 });
+    expect(seen).toEqual([20]);
+
+    unwatch();
+    await saveSettings({ seekSeconds: 30 });
+    expect(seen).toEqual([20]);
   });
 });
