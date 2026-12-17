@@ -124,12 +124,22 @@ function resumeKey(item: Pick<LocalMediaItem, 'name' | 'size'>): string {
   return `${item.name}:${item.size}`;
 }
 
+let cachedResumeRaw: string | null | undefined;
+let cachedResumeMap: Record<string, ResumeEntry> | null = null;
+
 function loadResumeMap(): Record<string, ResumeEntry> {
   try {
-    const raw = window.localStorage?.getItem(RESUME_STORAGE_KEY);
-    if (!raw) return {};
+    const raw = window.localStorage?.getItem(RESUME_STORAGE_KEY) ?? null;
+    if (raw === cachedResumeRaw && cachedResumeMap) return cachedResumeMap;
+    if (!raw) {
+      cachedResumeRaw = null;
+      cachedResumeMap = {};
+      return cachedResumeMap;
+    }
     const parsed = JSON.parse(raw) as Record<string, ResumeEntry>;
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    cachedResumeRaw = raw;
+    cachedResumeMap = parsed && typeof parsed === 'object' ? parsed : {};
+    return cachedResumeMap;
   } catch {
     return {};
   }
@@ -147,7 +157,7 @@ function saveResumeTime(
 ): void {
   if (!Number.isFinite(dur) || dur < 30) return;
   try {
-    const map = loadResumeMap();
+    const map = { ...loadResumeMap() };
     const key = resumeKey(item);
     if (time < 12 || dur - time < 15) {
       delete map[key];
@@ -161,7 +171,10 @@ function saveResumeTime(
           .forEach((k) => delete map[k]);
       }
     }
-    window.localStorage?.setItem(RESUME_STORAGE_KEY, JSON.stringify(map));
+    const serialized = JSON.stringify(map);
+    window.localStorage?.setItem(RESUME_STORAGE_KEY, serialized);
+    cachedResumeRaw = serialized;
+    cachedResumeMap = map;
   } catch {
     // Ignore restricted storage environments
   }
@@ -174,16 +187,15 @@ export default function App() {
   const [subTracks, setSubTracks] = useState<ParsedSubtitleTrack[]>([]);
   const [activeSubId, setActiveSubId] = useState<string | null>(null);
   const [subDelay, setSubDelay] = useState<number>(0);
-  const [, setNativeSubCount] = useState<number>(0);
+  const [nativeSubCount, setNativeSubCount] = useState<number>(0);
   const [audioTracks, setAudioTracks] = useState<AudioTrackItem[]>([]);
   const [extAudioTracks, setExtAudioTracks] = useState<ExternalAudioTrack[]>([]);
   const [activeAudioId, setActiveAudioId] = useState<string>('native-0');
   const [audioDelay, setAudioDelay] = useState<number>(0);
   const [mkvMeta, setMkvMeta] = useState<MkvMetadata | null>(null);
-  const [mkvSubVersion, setMkvSubVersion] = useState<number>(0);
+  const [activeCueText, setActiveCueText] = useState<string>('');
 
   const [paused, setPaused] = useState<boolean>(true);
-  const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
   const [volume, setVolume] = useState<number>(1);
   const [muted, setMuted] = useState<boolean>(false);
@@ -203,7 +215,6 @@ export default function App() {
   const [openMenu, setOpenMenu] = useState<'none' | 'subs' | 'audio' | 'more'>('none');
   const [draggingFiles, setDraggingFiles] = useState<boolean>(false);
   const [scrubbing, setScrubbing] = useState<boolean>(false);
-  const [hoverSeek, setHoverSeek] = useState<{ x: number; time: number } | null>(null);
   const [burstIcon, setBurstIcon] = useState<{ id: number; kind: 'play' | 'pause' } | null>(null);
   const [osdText, setOsdText] = useState<string>('');
   const [osdVisible, setOsdVisible] = useState<boolean>(false);
@@ -215,6 +226,11 @@ export default function App() {
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const subInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
+  const seekWrapRef = useRef<HTMLDivElement>(null);
+  const seekFillRef = useRef<HTMLDivElement>(null);
+  const seekThumbPosRef = useRef<HTMLSpanElement>(null);
+  const seekTipRef = useRef<HTMLSpanElement>(null);
+  const timeCurRef = useRef<HTMLSpanElement>(null);
   const boostRef = useRef<AudioBoostController | null>(null);
   const extBoostRef = useRef<AudioBoostController | null>(null);
   const mkvEngineRef = useRef<MkvStreamEngine | null>(null);
@@ -231,8 +247,16 @@ export default function App() {
   const scrubbingRef = useRef<boolean>(false);
   const lastResumeSaveRef = useRef<number>(0);
   const thumbCapturedForRef = useRef<string | null>(null);
+  const currentTimeRef = useRef<number>(0);
+  const durationRef = useRef<number>(0);
+  const activeCueTextRef = useRef<string>('');
+  const lastDisplayedSecRef = useRef<number>(-1);
+  const seekRectRef = useRef<DOMRect | null>(null);
+  const scrubRafRef = useRef<number | null>(null);
+  const pendingHoverXRef = useRef<number | null>(null);
+  const lastHudWakeRef = useRef<number>(0);
 
-  // Keep refs synced for live PiP callbacks
+  // Keep refs synced for live PiP callbacks and ref-driven hot paths
   const subTracksRef = useRef<ParsedSubtitleTrack[]>(subTracks);
   const activeSubIdRef = useRef<string | null>(activeSubId);
   const subDelayRef = useRef<number>(subDelay);
@@ -248,6 +272,10 @@ export default function App() {
   const volumeRef = useRef<number>(volume);
   const mutedRef = useRef<boolean>(muted);
   const openMenuRef = useRef<'none' | 'subs' | 'audio' | 'more'>(openMenu);
+  const hudVisibleRef = useRef<boolean>(hudVisible);
+  const playlistOpenRef = useRef<boolean>(playlistOpen);
+  const speedRef = useRef<number>(speed);
+  const floatingRef = useRef<boolean>(floating);
 
   subTracksRef.current = subTracks;
   activeSubIdRef.current = activeSubId;
@@ -264,6 +292,11 @@ export default function App() {
   volumeRef.current = volume;
   mutedRef.current = muted;
   openMenuRef.current = openMenu;
+  hudVisibleRef.current = hudVisible;
+  playlistOpenRef.current = playlistOpen;
+  speedRef.current = speed;
+  floatingRef.current = floating;
+  durationRef.current = duration;
 
   const activeItem = playlist[activeIndex] ?? null;
   const activeItemRef = useRef<LocalMediaItem | null>(null);
@@ -297,11 +330,19 @@ export default function App() {
   };
 
   const wakeHud = () => {
-    setHudVisible(true);
+    const now = Date.now();
+    if (!hudVisibleRef.current) {
+      hudVisibleRef.current = true;
+      setHudVisible(true);
+    } else if (now - lastHudWakeRef.current < 250) {
+      return;
+    }
+    lastHudWakeRef.current = now;
     if (hideHudTimer.current) window.clearTimeout(hideHudTimer.current);
     hideHudTimer.current = window.setTimeout(() => {
       const vid = videoRef.current;
       if (vid && !vid.paused && openMenuRef.current === 'none') {
+        hudVisibleRef.current = false;
         setHudVisible(false);
       }
     }, 2400);
@@ -320,7 +361,21 @@ export default function App() {
       // Ignore outside extension context (e.g. standalone preview)
     }
 
+    const onPageHide = () => {
+      const item = activeItemRef.current;
+      const vid = videoRef.current;
+      if (item && vid && Number.isFinite(vid.duration) && vid.duration > 0) {
+        saveResumeTime(item, vid.currentTime, vid.duration);
+      }
+    };
+    window.addEventListener('pagehide', onPageHide);
+
     return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      if (hideHudTimer.current) window.clearTimeout(hideHudTimer.current);
+      if (osdTimer.current) window.clearTimeout(osdTimer.current);
+      if (burstTimer.current) window.clearTimeout(burstTimer.current);
+      if (scrubRafRef.current !== null) cancelAnimationFrame(scrubRafRef.current);
       unwatch?.();
       autoPiPRef.current?.disable();
       void videoPiPRef.current?.close();
@@ -368,7 +423,6 @@ export default function App() {
     mkvEngineWantedRef.current = false;
     mkvMetaRef.current = null;
     setMkvMeta(null);
-    setMkvSubVersion(0);
     activeAudioIdRef.current = 'native-0';
     setActiveAudioId('native-0');
     if (
@@ -395,7 +449,7 @@ export default function App() {
         setMkvMeta(meta);
 
         const engine = new MkvStreamEngine(activeItem.file, meta, vid, {
-          onSubtitlesUpdated: () => setMkvSubVersion((v) => v + 1),
+          onSubtitlesUpdated: () => syncActiveCue(),
           onError: (msg) => setErrorMsg(msg),
         });
         mkvEngineRef.current = engine;
@@ -451,7 +505,7 @@ export default function App() {
             if (savedPref.subtitle === null) {
               activeSubIdRef.current = null;
               setActiveSubId(null);
-              engine.setSubtitleStreaming(false);
+              engine.setSubtitleStreaming(false, null);
             } else if (savedPref.subtitle) {
               const matchedMkvSub = matchSavedTrack(textSubs, savedPref.subtitle, (s) => ({
                 id: `mkv-sub-${s.trackNumber}`,
@@ -462,7 +516,7 @@ export default function App() {
                 const subId = `mkv-sub-${matchedMkvSub.trackNumber}`;
                 activeSubIdRef.current = subId;
                 setActiveSubId(subId);
-                engine.setSubtitleStreaming(true);
+                engine.setSubtitleStreaming(true, matchedMkvSub.trackNumber);
                 void engine.primeSubtitlesAt(vid.currentTime);
               } else {
                 const matchedExtSub = matchSavedTrack(subTracksRef.current, savedPref.subtitle, (t) => ({
@@ -481,7 +535,7 @@ export default function App() {
               const subId = `mkv-sub-${defSub.trackNumber}`;
               activeSubIdRef.current = subId;
               setActiveSubId(subId);
-              engine.setSubtitleStreaming(true);
+              engine.setSubtitleStreaming(true, defSub.trackNumber);
               void engine.primeSubtitlesAt(vid.currentTime);
             }
           }
@@ -511,11 +565,68 @@ export default function App() {
     return '';
   };
 
-  // Compute live caption text from active parsed track or embedded MKV subtitle stream
-  const activeCueText = useMemo(() => {
-    void mkvSubVersion;
-    return getActiveCueTextAt(currentTime);
-  }, [activeSubId, subTracks, currentTime, subDelay, mkvSubVersion]);
+  const syncActiveCue = (timeSec = currentTimeRef.current) => {
+    const next = getActiveCueTextAt(timeSec);
+    if (next !== activeCueTextRef.current) {
+      activeCueTextRef.current = next;
+      setActiveCueText(next);
+    }
+  };
+
+  const syncTimelineDom = (timeSec: number, dur = durationRef.current) => {
+    const safeTime = Number.isFinite(timeSec) && timeSec > 0 ? timeSec : 0;
+    currentTimeRef.current = safeTime;
+    const ratio = dur > 0 ? Math.max(0, Math.min(1, safeTime / dur)) : 0;
+    if (seekFillRef.current) {
+      seekFillRef.current.style.transform = `scaleX(${ratio})`;
+    }
+    if (seekThumbPosRef.current) {
+      seekThumbPosRef.current.style.transform = `translateX(${ratio * 100}%)`;
+    }
+    const wholeSec = Math.floor(safeTime);
+    if (wholeSec !== lastDisplayedSecRef.current) {
+      lastDisplayedSecRef.current = wholeSec;
+      if (timeCurRef.current) {
+        timeCurRef.current.textContent = formatTime(safeTime);
+      }
+      if (seekWrapRef.current) {
+        seekWrapRef.current.setAttribute('aria-valuenow', String(Math.round(safeTime)));
+      }
+    }
+    syncActiveCue(safeTime);
+  };
+
+  const hideSeekTip = () => {
+    if (scrubRafRef.current !== null) {
+      cancelAnimationFrame(scrubRafRef.current);
+      scrubRafRef.current = null;
+    }
+    pendingHoverXRef.current = null;
+    seekTipRef.current?.classList.remove('visible');
+  };
+
+  const applySeekPointerAt = (clientX: number, rect: DOMRect) => {
+    const dur = durationRef.current;
+    if (rect.width <= 0 || dur <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const nextTime = ratio * dur;
+    const tipX = Math.max(24, Math.min(rect.width - 24, ratio * rect.width));
+    const tip = seekTipRef.current;
+    if (tip) {
+      tip.textContent = formatTime(nextTime);
+      tip.style.transform = `translate3d(${tipX}px, 0, 0) translateX(-50%)`;
+      tip.classList.add('visible');
+    }
+    if (scrubbingRef.current && videoRef.current) {
+      videoRef.current.currentTime = nextTime;
+      syncTimelineDom(nextTime, dur);
+    }
+  };
+
+  // Re-evaluate live caption text only when track selection, cues, or sync delay change
+  useEffect(() => {
+    syncActiveCue(currentTimeRef.current);
+  }, [activeSubId, subTracks, subDelay, activeItem?.id]);
 
   // Mirror active subtitles onto a native TextTrack while floating in Frameless Video PiP
   useEffect(() => {
@@ -704,13 +815,16 @@ export default function App() {
     const vid = videoRef.current;
     if (!vid) return;
     const max = Number.isFinite(vid.duration) ? vid.duration : vid.currentTime + Math.abs(delta);
-    vid.currentTime = Math.max(0, Math.min(max, vid.currentTime + delta));
-    showOsd(`${delta > 0 ? '+' : ''}${delta}s · ${formatTime(vid.currentTime)}`);
+    const next = Math.max(0, Math.min(max, vid.currentTime + delta));
+    vid.currentTime = next;
+    syncTimelineDom(next);
+    showOsd(`${delta > 0 ? '+' : ''}${delta}s · ${formatTime(next)}`);
     wakeHud();
   };
 
   const applySpeed = (nextRate: number) => {
     const clamped = clampRate(Math.round(nextRate * 100) / 100);
+    speedRef.current = clamped;
     if (videoRef.current) videoRef.current.playbackRate = clamped;
     setSpeed(clamped);
     showOsd(`Speed ${clamped}×`);
@@ -719,6 +833,7 @@ export default function App() {
   const selectSubtitleTrack = (id: string | null, persist = true) => {
     activeSubIdRef.current = id;
     setActiveSubId(id);
+    syncActiveCue();
     const vid = videoRef.current;
     if (vid?.textTracks) {
       for (let i = 0; i < vid.textTracks.length; i += 1) {
@@ -729,9 +844,9 @@ export default function App() {
       }
     }
     if (id?.startsWith('mkv-sub-')) {
-      mkvEngineRef.current?.setSubtitleStreaming(true);
-      void mkvEngineRef.current?.primeSubtitlesAt(vid?.currentTime ?? 0);
       const num = Number(id.replace('mkv-sub-', ''));
+      mkvEngineRef.current?.setSubtitleStreaming(true, Number.isFinite(num) ? num : null);
+      void mkvEngineRef.current?.primeSubtitlesAt(vid?.currentTime ?? 0);
       const matched = mkvMetaRef.current?.subtitleTracks.find((s) => s.trackNumber === num);
       if (persist && activeItemRef.current) {
         saveFileTrackPreference(activeItemRef.current, {
@@ -750,7 +865,7 @@ export default function App() {
       showOsd(`Subtitles: ${matched?.displayLabel ?? 'Embedded'}`);
       return;
     }
-    mkvEngineRef.current?.setSubtitleStreaming(false);
+    mkvEngineRef.current?.setSubtitleStreaming(false, null);
     const matchedParsed = subTracksRef.current.find((t) => t.id === id);
     if (persist && activeItemRef.current) {
       if (id === null) {
@@ -853,6 +968,8 @@ export default function App() {
   const adjustSubDelay = (delta: number) => {
     setSubDelay((prev) => {
       const next = Math.round((prev + delta) * 10) / 10;
+      subDelayRef.current = next;
+      syncActiveCue();
       showOsd(`Sub delay ${next >= 0 ? '+' : ''}${next.toFixed(1)}s`);
       return next;
     });
@@ -1151,7 +1268,8 @@ export default function App() {
         return next;
       });
       if (focusFirstNew && prevLen > 0) {
-        setCurrentTime(0);
+        lastDisplayedSecRef.current = -1;
+        syncTimelineDom(0, 0);
       }
       if (!focusFirstNew && prevLen > 0) {
         showOsd(
@@ -1403,7 +1521,11 @@ export default function App() {
           size: item.size,
           thumbnail: dataUrl,
           duration: Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : undefined,
-        }).then(setRecentFiles);
+        }).then((list) => {
+          if (playlistOpenRef.current || !activeItemRef.current) {
+            setRecentFiles(list);
+          }
+        });
       }
     } catch {
       // Ignore canvas taint/headless errors
@@ -1414,7 +1536,8 @@ export default function App() {
     if (idx < 0 || idx >= playlistRef.current.length) return;
     setErrorMsg(null);
     setActiveIndex(idx);
-    setCurrentTime(0);
+    lastDisplayedSecRef.current = -1;
+    syncTimelineDom(0, 0);
   };
 
   const removeMediaItem = (id: string) => {
@@ -1426,7 +1549,9 @@ export default function App() {
       const next = prev.filter((i) => i.id !== id);
       if (next.length === 0) {
         setActiveIndex(0);
-        setCurrentTime(0);
+        durationRef.current = 0;
+        lastDisplayedSecRef.current = -1;
+        syncTimelineDom(0, 0);
         setDuration(0);
         void closeFramelessPiP();
       } else {
@@ -1452,12 +1577,26 @@ export default function App() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-    const link = document.createElement('a');
-    const base = (activeItem?.name ?? 'frame').replace(/\.[^.]+$/, '');
-    link.download = `${base}-${Math.floor(vid.currentTime)}s.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
-    showOsd('Frame saved as PNG');
+    const base = (activeItemRef.current?.name ?? 'frame').replace(/\.[^.]+$/, '');
+    const filename = `${base}-${Math.floor(vid.currentTime)}s.png`;
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.download = filename;
+        link.href = url;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showOsd('Frame saved as PNG');
+      }, 'image/png');
+    } else {
+      const link = document.createElement('a');
+      link.download = filename;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      showOsd('Frame saved as PNG');
+    }
   };
 
   const closeFramelessPiP = async () => {
@@ -1508,7 +1647,7 @@ export default function App() {
   const toggleFramelessPiP = async () => {
     const vid = videoRef.current;
     if (!vid) return;
-    if (floating || document.pictureInPictureElement === vid) {
+    if (floatingRef.current || document.pictureInPictureElement === vid) {
       await closeFramelessPiP();
       return;
     }
@@ -1678,7 +1817,7 @@ export default function App() {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (!activeItem) return;
+      if (!activeItemRef.current) return;
       if (e.key === ' ' || k === 'k') {
         e.preventDefault();
         togglePlay();
@@ -1729,7 +1868,7 @@ export default function App() {
           const maxTime = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : Infinity;
           const next = Math.max(0, Math.min(maxTime, vid.currentTime + step));
           vid.currentTime = next;
-          setCurrentTime(next);
+          syncTimelineDom(next);
           mkvEngineRef.current?.onVideoSeeked();
           showOsd(e.key === '.' ? '+1 frame' : '-1 frame');
         }
@@ -1740,17 +1879,17 @@ export default function App() {
           const pct = Number(e.key) * 10;
           const next = (pct / 100) * vid.duration;
           vid.currentTime = next;
-          setCurrentTime(next);
+          syncTimelineDom(next, vid.duration);
           syncExternalAudio(true);
           mkvEngineRef.current?.onVideoSeeked();
           showOsd(pct === 0 ? 'Restart · 0:00' : `${pct}% · ${formatTime(next)}`);
         }
       } else if (e.key === '[') {
         e.preventDefault();
-        applySpeed(Math.max(0.25, speed - 0.25));
+        applySpeed(Math.max(0.25, speedRef.current - 0.25));
       } else if (e.key === ']') {
         e.preventDefault();
-        applySpeed(Math.min(3, speed + 0.25));
+        applySpeed(Math.min(3, speedRef.current + 0.25));
       } else if (k === 'a') {
         e.preventDefault();
         setFitMode((prev) => {
@@ -1761,7 +1900,13 @@ export default function App() {
       } else if (k === 'r') {
         e.preventDefault();
         setDrawerTab('recent');
-        setPlaylistOpen((v) => !v);
+        setPlaylistOpen((v) => {
+          const nextOpen = !v;
+          if (nextOpen) {
+            void loadRecentFiles().then(setRecentFiles).catch(() => undefined);
+          }
+          return nextOpen;
+        });
       } else if (k === 's') {
         e.preventDefault();
         captureSnapshot();
@@ -1772,7 +1917,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeItem, volume, speed, floating]);
+  }, []);
 
   // Global drag-and-drop listeners
   useEffect(() => {
@@ -1843,9 +1988,17 @@ export default function App() {
     };
   }, []);
 
-  const subtitleOptions = buildSubtitleOptions();
+  const subtitleOptions = useMemo(
+    () => buildSubtitleOptions(),
+    [subTracks, mkvMeta, activeSubId, nativeSubCount],
+  );
+  const audioOptions = useMemo(
+    () => buildAudioOptions(),
+    [mkvMeta, audioTracks, extAudioTracks, activeAudioId],
+  );
   const hasAnySubActive = subtitleOptions.some((s) => s.active);
-  const progressPct = duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0;
+  const progressRatio =
+    duration > 0 ? Math.max(0, Math.min(1, currentTimeRef.current / duration)) : 0;
   const volPct = Math.round((muted ? 0 : volume) * 100);
 
   return (
@@ -2142,6 +2295,7 @@ export default function App() {
               onLoadedMetadata={(e) => {
                 const vid = e.currentTarget as ExtendedMediaElement;
                 const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
+                durationRef.current = dur;
                 setDuration(dur);
                 vid.playbackRate = speed;
                 applyVolume(mutedRef.current ? 0 : volumeRef.current, false);
@@ -2250,8 +2404,12 @@ export default function App() {
                 const saved = readResumeTime(activeItem);
                 if (saved > 12 && dur > 30 && saved < dur - 20) {
                   vid.currentTime = saved;
-                  setCurrentTime(saved);
+                  lastDisplayedSecRef.current = -1;
+                  syncTimelineDom(saved, dur);
                   showOsd(`Resumed at ${formatTime(saved)} · Press 0 to restart`);
+                } else {
+                  lastDisplayedSecRef.current = -1;
+                  syncTimelineDom(vid.currentTime, dur);
                 }
                 if (dur > 0) {
                   void upsertRecentFile({
@@ -2264,13 +2422,14 @@ export default function App() {
               }}
               onTimeUpdate={(e) => {
                 const vid = e.currentTarget as HTMLVideoElement;
-                setCurrentTime(vid.currentTime);
+                const dur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : durationRef.current;
+                syncTimelineDom(vid.currentTime, dur);
                 syncExternalAudio(false);
                 if (vid.currentTime >= 1.2) {
                   captureThumbnailForRecent(vid, activeItem);
                 }
                 const now = Date.now();
-                if (now - lastResumeSaveRef.current > 4000) {
+                if (now - lastResumeSaveRef.current > 15_000) {
                   lastResumeSaveRef.current = now;
                   saveResumeTime(activeItem, vid.currentTime, vid.duration);
                   if (Number.isFinite(vid.duration) && vid.duration > 0) {
@@ -2282,7 +2441,9 @@ export default function App() {
                         vid.currentTime < 12 || vid.duration - vid.currentTime < 15
                           ? 0
                           : Math.floor(vid.currentTime),
-                    }).then(setRecentFiles);
+                    }).then((list) => {
+                      if (playlistOpenRef.current) setRecentFiles(list);
+                    });
                   }
                 }
               }}
@@ -2388,6 +2549,7 @@ export default function App() {
                   onClick={() => {
                     if (!playlistOpen) {
                       setDrawerTab(playlist.length > 1 ? 'queue' : 'recent');
+                      void loadRecentFiles().then(setRecentFiles).catch(() => undefined);
                     }
                     setPlaylistOpen((v) => !v);
                   }}
@@ -2453,39 +2615,44 @@ export default function App() {
 
             {/* Clean Minimal Bottom Controls */}
             <div class="fp-bottom-hud" onClick={(e) => e.stopPropagation()}>
-              {/* Pointer-Capture Drag Scrubber */}
+              {/* Pointer-Capture Drag Scrubber (ref-driven compositor updates, zero full-tree re-renders) */}
               <div
+                ref={seekWrapRef}
                 class={`fp-seek-wrap ${scrubbing ? 'scrubbing' : ''}`}
                 role="slider"
                 aria-label="Seek timeline"
                 aria-valuemin={0}
                 aria-valuemax={Math.round(duration)}
-                aria-valuenow={Math.round(currentTime)}
+                aria-valuenow={Math.round(currentTimeRef.current)}
+                onPointerEnter={(e) => {
+                  seekRectRef.current = e.currentTarget.getBoundingClientRect();
+                }}
                 onPointerDown={(e) => {
-                  if (!videoRef.current || duration <= 0) return;
+                  if (!videoRef.current || durationRef.current <= 0) return;
                   e.preventDefault();
                   e.currentTarget.setPointerCapture?.(e.pointerId);
                   scrubbingRef.current = true;
                   setScrubbing(true);
                   mkvEngineRef.current?.onVideoPause();
                   const rect = e.currentTarget.getBoundingClientRect();
-                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                  const nextTime = ratio * duration;
-                  videoRef.current.currentTime = nextTime;
-                  setCurrentTime(nextTime);
-                  const tipX = Math.max(24, Math.min(rect.width - 24, ratio * rect.width));
-                  setHoverSeek({ x: tipX, time: nextTime });
+                  seekRectRef.current = rect;
+                  applySeekPointerAt(e.clientX, rect);
                 }}
                 onPointerMove={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  if (rect.width <= 0) return;
-                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                  const nextTime = ratio * duration;
-                  const tipX = Math.max(24, Math.min(rect.width - 24, ratio * rect.width));
-                  setHoverSeek({ x: tipX, time: nextTime });
-                  if (scrubbingRef.current && videoRef.current && duration > 0) {
-                    videoRef.current.currentTime = nextTime;
-                    setCurrentTime(nextTime);
+                  if (durationRef.current <= 0) return;
+                  if (!seekRectRef.current || seekRectRef.current.width <= 0) {
+                    seekRectRef.current = e.currentTarget.getBoundingClientRect();
+                  }
+                  pendingHoverXRef.current = e.clientX;
+                  if (scrubRafRef.current === null) {
+                    scrubRafRef.current = requestAnimationFrame(() => {
+                      scrubRafRef.current = null;
+                      const x = pendingHoverXRef.current;
+                      const rect = seekRectRef.current;
+                      if (x !== null && rect) {
+                        applySeekPointerAt(x, rect);
+                      }
+                    });
                   }
                 }}
                 onPointerUp={(e) => {
@@ -2493,7 +2660,7 @@ export default function App() {
                   e.currentTarget.releasePointerCapture?.(e.pointerId);
                   scrubbingRef.current = false;
                   setScrubbing(false);
-                  setHoverSeek(null);
+                  hideSeekTip();
                   mkvEngineRef.current?.onVideoSeeked();
                   syncExternalAudio(true);
                 }}
@@ -2502,22 +2669,30 @@ export default function App() {
                   e.currentTarget.releasePointerCapture?.(e.pointerId);
                   scrubbingRef.current = false;
                   setScrubbing(false);
-                  setHoverSeek(null);
+                  hideSeekTip();
                   mkvEngineRef.current?.onVideoSeeked();
                 }}
                 onPointerLeave={() => {
-                  if (!scrubbingRef.current) setHoverSeek(null);
+                  seekRectRef.current = null;
+                  if (!scrubbingRef.current) hideSeekTip();
                 }}
               >
-                {hoverSeek && duration > 0 && (
-                  <span class="fp-seek-tip" style={{ left: `${hoverSeek.x}px` }}>
-                    {formatTime(hoverSeek.time)}
-                  </span>
-                )}
+                <span ref={seekTipRef} class="fp-seek-tip" aria-hidden="true" />
                 <div class="fp-seek-track">
-                  <div class="fp-seek-fill" style={{ width: `${progressPct}%` }} />
+                  <div
+                    ref={seekFillRef}
+                    class="fp-seek-fill"
+                    style={{ transform: `scaleX(${progressRatio})` }}
+                  />
                 </div>
-                <span class="fp-seek-thumb" style={{ left: `${progressPct}%` }} aria-hidden="true" />
+                <span
+                  ref={seekThumbPosRef}
+                  class="fp-seek-thumb-pos"
+                  style={{ transform: `translateX(${progressRatio * 100}%)` }}
+                  aria-hidden="true"
+                >
+                  <span class="fp-seek-thumb" />
+                </span>
               </div>
 
               <div class="fp-ctrl-row">
@@ -2611,7 +2786,8 @@ export default function App() {
                   </div>
 
                   <span class="fp-time">
-                    {formatTime(currentTime)} <span class="fp-time-sep">/</span> {formatTime(duration)}
+                    <span ref={timeCurRef}>{formatTime(currentTimeRef.current)}</span>{' '}
+                    <span class="fp-time-sep">/</span> {formatTime(duration)}
                   </span>
                 </div>
 
@@ -2633,9 +2809,9 @@ export default function App() {
                     {openMenu === 'audio' && (
                       <div class="fp-popover">
                         <div class="fp-popover-title">
-                          Audio ({buildAudioOptions().length})
+                          Audio ({audioOptions.length})
                         </div>
-                        {buildAudioOptions().map((track) => (
+                        {audioOptions.map((track) => (
                           <button
                             key={track.id}
                             type="button"
