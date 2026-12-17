@@ -40,9 +40,13 @@ describe('storage', () => {
     expect(afterReset.siteOverrides['www.netflix.com']).toBeUndefined();
   });
 
-  it('clamps and remembers PiP window sizes', async () => {
+  it('clamps and remembers PiP window sizes including slim mini-players', async () => {
     await saveWindowSize('youtube:reparent-video', { width: 520.6, height: 80 });
     const size = await getSavedWindowSize('youtube:reparent-video');
     expect(size).toEqual({ width: 521, height: 140 });
+
+    await saveWindowSize('music:mini-player', { width: 392, height: 84 });
+    const miniSize = await getSavedWindowSize('music:mini-player');
+    expect(miniSize).toEqual({ width: 392, height: 84 });
   });
 });
