@@ -189,6 +189,7 @@ export const youtubeAdapter: SiteAdapter = {
         });
       }
 
+      const moviePlayer = doc.querySelector<HTMLElement>('#movie_player');
       const ccBtn = queryFirst<HTMLElement>(doc, [
         '#movie_player .ytp-subtitles-button',
         '.ytp-subtitles-button',
@@ -196,7 +197,7 @@ export const youtubeAdapter: SiteAdapter = {
       if (
         ccBtn &&
         ccBtn.style.display !== 'none' &&
-        !isElementHidden(ccBtn, win)
+        (!moviePlayer || !isElementHidden(moviePlayer, win))
       ) {
         const ccUnavailable =
           Boolean((ccBtn as HTMLButtonElement).disabled) ||
@@ -227,10 +228,28 @@ export const youtubeAdapter: SiteAdapter = {
       targetElement: video,
       video,
       chapters: () => extractYouTubeChapters(doc),
-      captionObserver: createDomSubtitleObserver(doc, [
-        '.ytp-caption-segment',
-        '.caption-window .captions-text',
-      ]),
+      captionObserver: createDomSubtitleObserver(
+        doc,
+        [
+          '.caption-visual-line',
+          '.ytp-caption-segment',
+          '.caption-window .captions-text',
+        ],
+        {
+          win,
+          getRoot: () => doc.querySelector('#movie_player') ?? doc,
+          isEnabled: () => {
+            const ccBtn = queryFirst<HTMLElement>(doc, [
+              '#movie_player .ytp-subtitles-button',
+              '.ytp-subtitles-button',
+            ]);
+            if (!ccBtn || ccBtn.style.display === 'none') {
+              return false;
+            }
+            return isButtonActive(ccBtn);
+          },
+        },
+      ),
       actions: buildActions,
       sidePanel: liveChatEl
         ? {
