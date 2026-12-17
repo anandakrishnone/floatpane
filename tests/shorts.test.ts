@@ -253,6 +253,13 @@ describe('Shorts & Reels Adapter', () => {
     const ccAction = actions.find((a) => a.id === 'captions');
     expect(ccAction?.active).toBe(false);
     expect(ccAction?.disabled).toBe(false);
+
+    // While Shorts CC is OFF, caption observer must not leak captions
+    const seenWhileOff: string[] = [];
+    const stopOff = session?.captionObserver?.((txt) => seenWhileOff.push(txt));
+    expect(seenWhileOff).toEqual([]);
+    stopOff?.();
+
     await ccAction?.run();
     expect(session?.actions?.().find((a) => a.id === 'captions')?.active).toBe(true);
 
