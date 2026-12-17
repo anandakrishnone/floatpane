@@ -35,13 +35,14 @@ describe('Options App (A · Centered Ceramic Sheet)', () => {
   });
 
   it('displays per-site overrides when present and resets them on click', async () => {
-    await updateSiteOverride('www.youtube.com', { autoPiP: false });
+    await updateSiteOverride('www.youtube.com', { autoPiP: false, autoScroll: true });
 
     render(<App />);
 
     await waitFor(() => {
       expect(screen.getByText('www.youtube.com')).toBeInTheDocument();
     });
+    expect(screen.getByText('Auto-PiP: off · Auto-Scroll: on')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
 
