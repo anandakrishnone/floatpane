@@ -30,7 +30,7 @@ import { DocumentPiPEngine } from './document-pip';
 import { ElementPicker } from './element-picker';
 import { ShortsOverlayPill } from './shorts-overlay';
 import { SpaWatcher } from './spa-watcher';
-import { findBestVideo, findPlayableVideos } from './video-finder';
+import { findBestVideo, scanVideos, type ScoredVideo } from './video-finder';
 import { VideoPiPEngine } from './video-pip';
 
 export interface FloatPaneControllerHooks {
@@ -39,24 +39,34 @@ export interface FloatPaneControllerHooks {
   getIframeVideoCount?: () => Promise<number>;
 }
 
+function needsSpaRouteWatcher(url: URL): boolean {
+  const host = url.hostname.toLowerCase();
+  return (
+    host === 'youtube.com' ||
+    host.endsWith('.youtube.com') ||
+    host === 'instagram.com' ||
+    host.endsWith('.instagram.com')
+  );
+}
+
 export class FloatPaneController {
   private readonly registry: AdapterRegistry;
-  private readonly docPiP: DocumentPiPEngine;
+  private docPiP: DocumentPiPEngine | null = null;
   private readonly videoPiP: VideoPiPEngine;
-  private readonly picker: ElementPicker;
+  private picker: ElementPicker | null = null;
   private readonly autoPiP: AutoPiPManager;
-  private readonly shortsScroller: ShortsAutoScroller;
-  private readonly shortsOverlay: ShortsOverlayPill;
-  private readonly spaWatcher: SpaWatcher;
+  private shortsScroller: ShortsAutoScroller | null = null;
+  private shortsOverlay: ShortsOverlayPill | null = null;
+  private spaWatcher: SpaWatcher | null = null;
 
-  private settings: FloatPaneSettings = structuredClone(DEFAULT_SETTINGS);
+  private settings: FloatPaneSettings = DEFAULT_SETTINGS;
   private unwatchSettings: (() => void) | null = null;
   private currentState: ActivePiPState = { active: false, mode: 'none' };
   private openedByAutoPiP = false;
   private readonly handleVisibilityChange = () => {
     if (this.doc.visibilityState !== 'visible') return;
     if (!this.openedByAutoPiP) return;
-    if (this.docPiP.isActive() || this.videoPiP.isActive()) {
+    if (this.isDocPiPActive() || this.videoPiP.isActive()) {
       this.openedByAutoPiP = false;
       void this.closePiP();
     }
@@ -69,37 +79,60 @@ export class FloatPaneController {
     registry?: AdapterRegistry,
   ) {
     this.registry = registry ?? new AdapterRegistry();
-    this.docPiP = new DocumentPiPEngine(win, doc);
     this.videoPiP = new VideoPiPEngine(doc);
-    this.picker = new ElementPicker(doc, win);
     this.autoPiP = new AutoPiPManager(doc, win);
-    this.shortsScroller = new ShortsAutoScroller(
-      doc,
-      win,
-      () =>
-        this.videoPiP.getActiveVideo() ??
-        this.docPiP.getActiveVideo() ??
-        findActiveShortVideo(doc, win, detectShortsPlatform(new URL(win.location.href))),
-      () => detectShortsPlatform(new URL(win.location.href)),
-    );
-    this.shortsOverlay = new ShortsOverlayPill(
-      doc,
-      {
-        onTogglePiP: () => {
-          void this.togglePiP();
+  }
+
+  private isDocPiPActive(): boolean {
+    return Boolean(this.docPiP?.isActive());
+  }
+
+  private getDocPiP(): DocumentPiPEngine {
+    if (!this.docPiP) {
+      this.docPiP = new DocumentPiPEngine(this.win, this.doc);
+    }
+    return this.docPiP;
+  }
+
+  private getPicker(): ElementPicker {
+    if (!this.picker) {
+      this.picker = new ElementPicker(this.doc, this.win);
+    }
+    return this.picker;
+  }
+
+  private getShortsScroller(): ShortsAutoScroller {
+    if (!this.shortsScroller) {
+      this.shortsScroller = new ShortsAutoScroller(
+        this.doc,
+        this.win,
+        () =>
+          this.videoPiP.getActiveVideo() ??
+          this.docPiP?.getActiveVideo() ??
+          findActiveShortVideo(this.doc, this.win, detectShortsPlatform(new URL(this.win.location.href))),
+        () => detectShortsPlatform(new URL(this.win.location.href)),
+      );
+    }
+    return this.shortsScroller;
+  }
+
+  private getShortsOverlay(): ShortsOverlayPill {
+    if (!this.shortsOverlay) {
+      this.shortsOverlay = new ShortsOverlayPill(
+        this.doc,
+        {
+          onTogglePiP: () => {
+            void this.togglePiP();
+          },
+          onToggleAutoScroll: (next) => {
+            const hostname = new URL(this.win.location.href).hostname;
+            void this.updateOverride(hostname, { autoScroll: next });
+          },
         },
-        onToggleAutoScroll: (next) => {
-          const hostname = new URL(this.win.location.href).hostname;
-          void this.updateOverride(hostname, { autoScroll: next });
-        },
-      },
-      win,
-    );
-    this.spaWatcher = new SpaWatcher(win, doc, () => {
-      this.syncAutoPiP();
-      this.syncAutoScroll();
-      this.syncShortsOverlay();
-    });
+        this.win,
+      );
+    }
+    return this.shortsOverlay;
   }
 
   async init(): Promise<void> {
@@ -110,7 +143,19 @@ export class FloatPaneController {
       this.syncAutoScroll();
       this.syncShortsOverlay();
     });
-    this.spaWatcher.start();
+
+    const initialUrl = new URL(this.win.location.href);
+    if (needsSpaRouteWatcher(initialUrl)) {
+      this.spaWatcher = new SpaWatcher(this.win, this.doc, (nextUrl, prevUrl) => {
+        if (nextUrl.hostname !== prevUrl.hostname) {
+          this.syncAutoPiP();
+        }
+        this.syncAutoScroll();
+        this.syncShortsOverlay();
+      });
+      this.spaWatcher.start();
+    }
+
     this.doc.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.syncAutoPiP();
     this.syncAutoScroll();
@@ -119,13 +164,14 @@ export class FloatPaneController {
 
   destroy(): void {
     this.doc.removeEventListener('visibilitychange', this.handleVisibilityChange);
-    this.picker.cancel();
-    this.docPiP.close();
+    this.picker?.cancel();
+    this.docPiP?.close();
     void this.videoPiP.close();
     this.autoPiP.disable();
-    this.shortsScroller.stop();
-    this.shortsOverlay.unmount();
-    this.spaWatcher.stop();
+    this.shortsScroller?.stop();
+    this.shortsOverlay?.unmount();
+    this.spaWatcher?.stop();
+    this.spaWatcher = null;
     this.unwatchSettings?.();
     this.unwatchSettings = null;
   }
@@ -141,7 +187,7 @@ export class FloatPaneController {
     const siteConfig = resolveSiteConfig(this.settings, hostname);
     const adapter = this.getActiveAdapter();
     const capabilities = detectCapabilities(this.win);
-    const videos = findPlayableVideos(this.doc, this.win);
+    const { playable: videos, best } = scanVideos(this.doc, this.win);
     const iframeVideoCount = (await this.hooks.getIframeVideoCount?.()) ?? 0;
 
     const rawPresets = adapter.getPresets?.(this.doc, url) ?? [];
@@ -171,7 +217,7 @@ export class FloatPaneController {
           ? { active: false, mode: 'none' }
           : { ...this.currentState };
 
-    const media = this.buildMediaTelemetry(url, adapter, siteConfig, videos, iframeVideoCount);
+    const media = this.buildMediaTelemetry(url, adapter, siteConfig, videos, best, iframeVideoCount);
 
     return {
       ok: true,
@@ -186,7 +232,7 @@ export class FloatPaneController {
       media,
       capabilities,
       pip: livePip,
-      pickerActive: this.picker.isActive(),
+      pickerActive: Boolean(this.picker?.isActive()),
       videoCount: videos.length,
       iframeVideoCount,
       canPopMedia,
@@ -230,17 +276,25 @@ export class FloatPaneController {
     adapter: SiteAdapter,
     siteConfig: ReturnType<typeof resolveSiteConfig>,
     videos: HTMLVideoElement[],
+    best: ScoredVideo | null,
     iframeVideoCount: number,
   ): MediaTelemetry {
     const brand = this.detectSiteBrand(url);
-    const best = findBestVideo(this.doc, this.win);
-    const previewSession = adapter.createSession({
-      doc: this.doc,
-      win: this.win,
-      url,
-      settings: this.settings,
-      siteConfig,
-    });
+    const needsPreviewSession =
+      adapter.id === 'music' ||
+      adapter.id === 'meetings' ||
+      adapter.id === 'productivity' ||
+      videos.length > 0;
+    const previewSession = needsPreviewSession
+      ? adapter.createSession({
+          doc: this.doc,
+          win: this.win,
+          url,
+          settings: this.settings,
+          siteConfig,
+          bestVideo: best,
+        })
+      : null;
 
     const cleanTitle = (
       this.currentState.title ||
@@ -341,7 +395,7 @@ export class FloatPaneController {
   }
 
   async togglePiP(forcedMode?: PiPMode, presetId?: string): Promise<ActionResult> {
-    if (this.docPiP.isActive() || this.videoPiP.isActive()) {
+    if (this.isDocPiPActive() || this.videoPiP.isActive()) {
       await this.closePiP();
       return { ok: true, mode: 'closed', message: 'Returned to tab.' };
     }
@@ -402,7 +456,7 @@ export class FloatPaneController {
   }
 
   async openPreset(presetId: string): Promise<ActionResult> {
-    if (this.docPiP.isActive() || this.videoPiP.isActive()) {
+    if (this.isDocPiPActive() || this.videoPiP.isActive()) {
       await this.closePiP();
     }
     return this.togglePiP('document', presetId);
@@ -418,11 +472,11 @@ export class FloatPaneController {
       };
     }
 
-    if (this.docPiP.isActive()) {
-      this.docPiP.close();
+    if (this.isDocPiPActive()) {
+      this.docPiP?.close();
     }
 
-    const picked = await this.picker.start();
+    const picked = await this.getPicker().start();
     if (!picked) {
       return { ok: true, mode: 'closed', message: 'Element selection cancelled.' };
     }
@@ -440,13 +494,13 @@ export class FloatPaneController {
   }
 
   stopElementPicker(): void {
-    this.picker.cancel();
+    this.picker?.cancel();
   }
 
   async closePiP(): Promise<void> {
     this.openedByAutoPiP = false;
-    if (this.docPiP.isActive()) {
-      this.docPiP.close();
+    if (this.isDocPiPActive()) {
+      this.docPiP?.close();
     }
     if (this.videoPiP.isActive()) {
       await this.videoPiP.close();
@@ -479,7 +533,7 @@ export class FloatPaneController {
     // Tier 1: Document PiP
     if (!wantsVideoOnly && capabilities.documentPiP) {
       try {
-        const opened = await this.docPiP.open({
+        const opened = await this.getDocPiP().open({
           session,
           settings: this.settings,
           sizeKey: `${session.adapterId}:${session.presentation}`,
@@ -569,14 +623,16 @@ export class FloatPaneController {
     const platform = detectShortsPlatform(url);
     const siteConfig = resolveSiteConfig(this.settings, url.hostname);
     const active = Boolean(platform && siteConfig.enabled && siteConfig.autoScroll);
-    this.shortsScroller.setEnabled(active);
+    if (!active && !this.shortsScroller) return;
+    this.getShortsScroller().setEnabled(active);
   }
 
   private syncShortsOverlay(): void {
     const url = new URL(this.win.location.href);
     const platform = detectShortsPlatform(url);
     const siteConfig = resolveSiteConfig(this.settings, url.hostname);
-    this.shortsOverlay.update({
+    if ((!platform || !siteConfig.enabled) && !this.shortsOverlay) return;
+    this.getShortsOverlay().update({
       platform,
       enabled: siteConfig.enabled,
       autoScroll: siteConfig.autoScroll,
@@ -593,7 +649,7 @@ export class FloatPaneController {
     }
 
     this.autoPiP.enable(async () => {
-      if (this.docPiP.isActive() || this.videoPiP.isActive()) return;
+      if (this.isDocPiPActive() || this.videoPiP.isActive()) return;
       const adapter = this.getActiveAdapter();
       const eligible = adapter.canAutoPiP ? adapter.canAutoPiP(this.doc, new URL(this.win.location.href)) : true;
       if (!eligible) return;
