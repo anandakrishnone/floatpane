@@ -96,6 +96,56 @@ describe('Site Adapters', () => {
     expect(youtubeAdapter.getPresets?.(document, ctx.url)).toEqual([]);
   });
 
+  it('YouTube caption observer suppresses stale Shorts/hidden captions when CC is off and groups visual lines when on', () => {
+    vi.useFakeTimers();
+    try {
+      document.body.innerHTML = `
+        <div id="shorts-player" style="display: none">
+          <span class="caption-visual-line">
+            <span class="ytp-caption-segment">Stale Shorts caption</span>
+          </span>
+        </div>
+        <div id="movie_player">
+          <div class="ytp-caption-window-container">
+            <span class="caption-visual-line">
+              <span class="ytp-caption-segment">Line one</span>
+              <span class="ytp-caption-segment">continues</span>
+            </span>
+            <span class="caption-visual-line">
+              <span class="ytp-caption-segment">Second line</span>
+            </span>
+          </div>
+          <button class="ytp-subtitles-button" aria-pressed="false"></button>
+        </div>
+      `;
+      const video = attachPlayableVideo('html5-main-video');
+      document.querySelector('#movie_player')!.appendChild(video);
+
+      const session = youtubeAdapter.createSession(createCtx('https://www.youtube.com/watch?v=cc-guard'));
+      expect(session).not.toBeNull();
+
+      const emitted: string[] = [];
+      const stop = session!.captionObserver!((txt) => emitted.push(txt));
+      // CC is OFF: must never emit stale Shorts or Watch captions
+      expect(emitted).toEqual([]);
+
+      // Turning CC ON mirrors ONLY #movie_player's visual lines (joining spans within each line by space)
+      const ccBtn = document.querySelector<HTMLButtonElement>('#movie_player .ytp-subtitles-button')!;
+      ccBtn.setAttribute('aria-pressed', 'true');
+      vi.advanceTimersByTime(300);
+      expect(emitted.at(-1)).toBe('Line one continues\nSecond line');
+
+      // Turning CC back OFF clears mirrored captions immediately
+      ccBtn.setAttribute('aria-pressed', 'false');
+      vi.advanceTimersByTime(300);
+      expect(emitted.at(-1)).toBe('');
+
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('OTT adapter mirrors Netflix DOM captions, exposes Skip Intro, and honors DRM Safe Mode', () => {
     document.body.innerHTML = `
       <div data-uia="video-title">Stranger Things</div>
