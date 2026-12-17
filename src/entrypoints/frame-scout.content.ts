@@ -1,7 +1,26 @@
-import { findBestVideo, findPlayableVideos } from '../core/video-finder';
+import { findBestVideo, scanVideos } from '../core/video-finder';
 import { VideoPiPEngine } from '../core/video-pip';
 import { sendRuntimeMessage } from '../shared/messaging';
 import type { RuntimeMessage } from '../types/messages';
+
+function nodeMayAffectVideos(node: Node): boolean {
+  if (!(node instanceof Element)) return false;
+  if (node.tagName === 'VIDEO') return true;
+  if (node.shadowRoot || node.tagName.includes('-')) return true;
+  return node.childElementCount > 0 && node.getElementsByTagName('video').length > 0;
+}
+
+function mutationsMayAffectVideos(records: MutationRecord[]): boolean {
+  for (const rec of records) {
+    for (let i = 0; i < rec.addedNodes.length; i += 1) {
+      if (nodeMayAffectVideos(rec.addedNodes[i]!)) return true;
+    }
+    for (let i = 0; i < rec.removedNodes.length; i += 1) {
+      if (nodeMayAffectVideos(rec.removedNodes[i]!)) return true;
+    }
+  }
+  return false;
+}
 
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -13,12 +32,13 @@ export default defineContentScript({
     if (window === window.top) return;
 
     const videoPiP = new VideoPiPEngine(document);
-    let lastReportSignature = '';
+    // Start at the empty-frame signature so frames with 0 videos never wake the MV3 service worker
+    let lastReportSignature = '0:false:0';
+    let reportTimer: number | null = null;
 
     const reportVideos = () => {
-      const videos = findPlayableVideos(document, window);
-      const best = findBestVideo(document, window);
-      const count = videos.length;
+      const { playable, best } = scanVideos(document, window);
+      const count = playable.length;
       const playing = Boolean(best?.playing);
       const score = best?.score ?? 0;
 
@@ -34,10 +54,20 @@ export default defineContentScript({
       });
     };
 
+    const scheduleReport = () => {
+      if (reportTimer !== null) return;
+      reportTimer = window.setTimeout(() => {
+        reportTimer = null;
+        reportVideos();
+      }, 300);
+    };
+
     reportVideos();
 
-    const observer = new MutationObserver(() => {
-      reportVideos();
+    const observer = new MutationObserver((records) => {
+      if (mutationsMayAffectVideos(records)) {
+        scheduleReport();
+      }
     });
 
     if (document.documentElement) {
@@ -77,6 +107,10 @@ export default defineContentScript({
 
     ctx.onInvalidated(() => {
       observer.disconnect();
+      if (reportTimer !== null) {
+        window.clearTimeout(reportTimer);
+        reportTimer = null;
+      }
       document.removeEventListener('play', onPlayState, true);
       document.removeEventListener('pause', onPlayState, true);
       browser.runtime.onMessage.removeListener(handleMessage);
