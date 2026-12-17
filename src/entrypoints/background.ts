@@ -22,8 +22,11 @@ export default defineBackground(() => {
     void actionApi.setBadgeText({ tabId, text: active ? 'PIP' : '' }).catch(() => undefined);
     if (active) {
       void actionApi
-        .setBadgeBackgroundColor({ tabId, color: '#3B82F6' })
+        .setBadgeBackgroundColor({ tabId, color: '#111318' })
         .catch(() => undefined);
+      if ('setBadgeTextColor' in actionApi && typeof actionApi.setBadgeTextColor === 'function') {
+        void actionApi.setBadgeTextColor({ tabId, color: '#FFFFFF' }).catch(() => undefined);
+      }
     }
   };
 
