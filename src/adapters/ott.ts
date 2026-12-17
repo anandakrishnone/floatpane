@@ -10,6 +10,7 @@ interface OttProviderSpec {
   label: string;
   titleSelectors: readonly string[];
   subtitleSelectors: readonly string[];
+  controlsContainerSelector?: string;
   skipSelectors: readonly string[];
   nextEpisodeSelectors: readonly string[];
 }
@@ -20,6 +21,7 @@ const OTT_PROVIDERS: Record<OttProvider, OttProviderSpec> = {
     label: 'Netflix',
     titleSelectors: ['[data-uia="video-title"]', '.ellipsize-text h4', '.watch-video--header-title'],
     subtitleSelectors: ['.player-timedtext-text-container', '.player-timedtext span'],
+    controlsContainerSelector: '.watch-video',
     skipSelectors: [
       '[data-uia="player-skip-intro"]',
       '[data-uia="player-skip-recap"]',
@@ -32,6 +34,7 @@ const OTT_PROVIDERS: Record<OttProvider, OttProviderSpec> = {
     label: 'Prime Video',
     titleSelectors: ['.atvwebplayersdk-title-text', '.atvwebplayersdk-subtitle-text'],
     subtitleSelectors: ['.atvwebplayersdk-captions-text', '.f35bt6a', '.timedTextWindow span'],
+    controlsContainerSelector: '.atvwebplayersdk-overlays-container',
     skipSelectors: ['.atvwebplayersdk-skipelement-button', '.skipElement'],
     nextEpisodeSelectors: ['.atvwebplayersdk-nextupcard-button', '.atvwebplayersdk-nexttitle-button'],
   },
@@ -45,6 +48,7 @@ const OTT_PROVIDERS: Record<OttProvider, OttProviderSpec> = {
       '[data-testid="subtitle-text"]',
       '.subtitle-container',
     ],
+    controlsContainerSelector: '[data-testid="player-container"]',
     skipSelectors: [
       '[data-testid="skip-intro-button"]',
       '[data-testid="skip-recap-button"]',
@@ -63,6 +67,7 @@ const OTT_PROVIDERS: Record<OttProvider, OttProviderSpec> = {
       '.bmpui-ui-subtitle-label',
       '[data-testid="subtitle-text"]',
     ],
+    controlsContainerSelector: '.player-container',
     skipSelectors: [
       '.skipIntroBtn',
       '[data-testid="skip-intro"]',
@@ -130,7 +135,7 @@ export const ottAdapter: SiteAdapter = {
     if (!providerId) return null;
     const spec = OTT_PROVIDERS[providerId];
 
-    const best = findBestVideo(ctx.doc, ctx.win);
+    const best = ctx.bestVideo !== undefined ? ctx.bestVideo : findBestVideo(ctx.doc, ctx.win);
     if (!best) return null;
 
     const title = extractPageTitle(ctx.doc, spec.label, spec.titleSelectors);
@@ -141,7 +146,11 @@ export const ottAdapter: SiteAdapter = {
 
       const skipBtn =
         queryFirst<HTMLElement>(ctx.doc, spec.skipSelectors) ??
-        findButtonByAriaPattern(ctx.doc, [/^skip\s+(intro|recap|credits)/i]);
+        findButtonByAriaPattern(
+          ctx.doc,
+          [/^skip\s+(intro|recap|credits)/i],
+          spec.controlsContainerSelector,
+        );
       if (skipBtn) {
         actions.push({
           id: 'skip-intro',
@@ -156,7 +165,7 @@ export const ottAdapter: SiteAdapter = {
 
       const nextEpBtn =
         queryFirst<HTMLElement>(ctx.doc, spec.nextEpisodeSelectors) ??
-        findButtonByAriaPattern(ctx.doc, [/next\s+episode/i]);
+        findButtonByAriaPattern(ctx.doc, [/next\s+episode/i], spec.controlsContainerSelector);
       if (nextEpBtn) {
         actions.push({
           id: 'next-episode',
@@ -178,7 +187,13 @@ export const ottAdapter: SiteAdapter = {
       targetElement: best.video,
       video: best.video,
       drmProtected: true,
-      captionObserver: createDomSubtitleObserver(ctx.doc, spec.subtitleSelectors),
+      captionObserver: createDomSubtitleObserver(ctx.doc, spec.subtitleSelectors, {
+        win: ctx.win,
+        getRoot: () =>
+          (spec.controlsContainerSelector
+            ? ctx.doc.querySelector(spec.controlsContainerSelector)
+            : null) ?? ctx.doc,
+      }),
       actions: buildActions,
     };
   },
