@@ -72,7 +72,7 @@ export class FloatPaneController {
     this.docPiP = new DocumentPiPEngine(win, doc);
     this.videoPiP = new VideoPiPEngine(doc);
     this.picker = new ElementPicker(doc, win);
-    this.autoPiP = new AutoPiPManager();
+    this.autoPiP = new AutoPiPManager(doc, win);
     this.shortsScroller = new ShortsAutoScroller(
       doc,
       win,
@@ -157,7 +157,7 @@ export class FloatPaneController {
       iframeVideoCount > 0 ||
       adapter.id === 'music' ||
       adapter.id === 'meetings' ||
-      presets.some((p) => p.available);
+      (adapter.id === 'productivity' && presets.some((p) => p.available));
 
     // Sync live native Video PiP state if PiP was entered externally (e.g. browser Auto-PiP)
     const nativePiPActive = Boolean(this.doc.pictureInPictureElement);
@@ -343,6 +343,11 @@ export class FloatPaneController {
   async togglePiP(forcedMode?: PiPMode, presetId?: string): Promise<ActionResult> {
     if (this.docPiP.isActive() || this.videoPiP.isActive()) {
       await this.closePiP();
+      return { ok: true, mode: 'closed', message: 'Returned to tab.' };
+    }
+    if (this.currentState.active && this.currentState.mode === 'iframe-video') {
+      await this.hooks.requestIframeVideoPiP?.();
+      this.setState({ active: false, mode: 'none' });
       return { ok: true, mode: 'closed', message: 'Returned to tab.' };
     }
 
