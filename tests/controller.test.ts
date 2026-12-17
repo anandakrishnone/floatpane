@@ -330,4 +330,43 @@ describe('FloatPaneController', () => {
       else delete (navigator as unknown as { mediaSession?: unknown }).mediaSession;
     }
   });
+
+  it('uses zero polling timers on idle non-Shorts tabs and uses Navigation API with zero timers in SpaWatcher', async () => {
+    const { SpaWatcher } = await import('../src/core/spa-watcher');
+    const setIntervalSpy = vi.spyOn(window, 'setInterval');
+
+    // 1. Generic non-YouTube/non-Instagram page must not start SpaWatcher polling
+    const controller = new FloatPaneController(window, document);
+    await controller.init();
+    expect(setIntervalSpy).not.toHaveBeenCalled();
+    controller.destroy();
+
+    // 2. When Chromium window.navigation exists, SpaWatcher uses zero setInterval timers
+    const navTarget = new EventTarget();
+    const origNav = Object.getOwnPropertyDescriptor(window, 'navigation');
+    Object.defineProperty(window, 'navigation', {
+      value: navTarget,
+      configurable: true,
+    });
+    const origUrl = window.location.href;
+    const onUrlChange = vi.fn();
+
+    try {
+      const watcher = new SpaWatcher(window, document, onUrlChange);
+      watcher.start();
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+
+      window.history.pushState({}, '', '/shorts/perf-check');
+      navTarget.dispatchEvent(new Event('navigatesuccess'));
+      expect(onUrlChange).toHaveBeenCalledTimes(1);
+      expect(String(onUrlChange.mock.calls[0]?.[0])).toContain('/shorts/perf-check');
+
+      watcher.stop();
+    } finally {
+      window.history.replaceState({}, '', origUrl);
+      if (origNav) Object.defineProperty(window, 'navigation', origNav);
+      else delete (window as unknown as { navigation?: unknown }).navigation;
+      setIntervalSpy.mockRestore();
+    }
+  });
 });
