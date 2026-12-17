@@ -1,4 +1,4 @@
-import { storage } from 'wxt/utils/storage';
+import { browser } from 'wxt/browser';
 import {
   DEFAULT_SETTINGS,
   type FloatPaneSettings,
@@ -6,16 +6,22 @@ import {
   type WindowSize,
 } from '../types/settings';
 
-const SETTINGS_KEY = 'sync:floatpane:settings' as const;
-const WINDOW_SIZES_KEY = 'local:floatpane:windowSizes' as const;
+const SETTINGS_KEY = 'floatpane:settings';
+const WINDOW_SIZES_KEY = 'floatpane:windowSizes';
 
-export const settingsStorage = storage.defineItem<FloatPaneSettings>(SETTINGS_KEY, {
-  fallback: DEFAULT_SETTINGS,
-});
+async function readArea<T>(area: 'sync' | 'local', key: string, fallback: T): Promise<T> {
+  const store = browser.storage?.[area];
+  if (!store) return fallback;
+  const result = await store.get(key);
+  const value = result?.[key] as T | undefined;
+  return value === undefined || value === null ? fallback : value;
+}
 
-export const windowSizesStorage = storage.defineItem<Record<string, WindowSize>>(WINDOW_SIZES_KEY, {
-  fallback: {},
-});
+async function writeArea<T>(area: 'sync' | 'local', key: string, value: T): Promise<void> {
+  const store = browser.storage?.[area];
+  if (!store) return;
+  await store.set({ [key]: value });
+}
 
 export function mergeSettings(
   partial: Partial<FloatPaneSettings> | null | undefined,
@@ -39,7 +45,7 @@ export function mergeSettings(
 }
 
 export async function getSettings(): Promise<FloatPaneSettings> {
-  const stored = await settingsStorage.getValue();
+  const stored = await readArea<Partial<FloatPaneSettings> | null>('sync', SETTINGS_KEY, null);
   return mergeSettings(stored);
 }
 
@@ -59,7 +65,7 @@ export async function saveSettings(
       ...(patch.siteOverrides ?? {}),
     },
   });
-  await settingsStorage.setValue(next);
+  await writeArea('sync', SETTINGS_KEY, next);
   return next;
 }
 
@@ -86,12 +92,12 @@ export async function resetSiteOverride(hostname: string): Promise<FloatPaneSett
     ...current,
     siteOverrides: nextOverrides,
   };
-  await settingsStorage.setValue(next);
+  await writeArea('sync', SETTINGS_KEY, next);
   return next;
 }
 
 export async function getSavedWindowSize(key: string): Promise<WindowSize | null> {
-  const map = await windowSizesStorage.getValue();
+  const map = await readArea<Record<string, WindowSize>>('local', WINDOW_SIZES_KEY, {});
   const entry = map[key];
   const minHeight = key.endsWith(':mini-player') ? 64 : 120;
   if (!entry || entry.width < 200 || entry.height < minHeight) return null;
@@ -104,15 +110,23 @@ export async function saveWindowSize(key: string, size: WindowSize): Promise<voi
     width: Math.max(240, Math.min(1600, Math.round(size.width))),
     height: Math.max(minHeight, Math.min(1200, Math.round(size.height))),
   };
-  const map = await windowSizesStorage.getValue();
-  await windowSizesStorage.setValue({
+  const map = await readArea<Record<string, WindowSize>>('local', WINDOW_SIZES_KEY, {});
+  await writeArea('local', WINDOW_SIZES_KEY, {
     ...map,
     [key]: clamped,
   });
 }
 
 export function watchSettings(callback: (settings: FloatPaneSettings) => void): () => void {
-  return settingsStorage.watch((value) => {
-    callback(mergeSettings(value));
-  });
+  const onChanged = browser.storage?.onChanged;
+  if (!onChanged) return () => undefined;
+  const listener = (changes: Record<string, { newValue?: unknown }>, areaName: string) => {
+    if (areaName !== 'sync' || !(SETTINGS_KEY in changes)) return;
+    const next = changes[SETTINGS_KEY]?.newValue as Partial<FloatPaneSettings> | undefined;
+    callback(mergeSettings(next));
+  };
+  onChanged.addListener(listener);
+  return () => {
+    onChanged.removeListener(listener);
+  };
 }
