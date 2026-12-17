@@ -10,11 +10,11 @@
 
 **Universal Picture-in-Picture, floating widget, and local MKV player extension for every website.**
 
-<sub>310 kB zipped &nbsp;·&nbsp; Chrome, Edge, Brave, Arc &amp; Firefox &nbsp;·&nbsp; Offline MKV &amp; Dolby E-AC-3 &nbsp;·&nbsp; Zero telemetry</sub>
+<sub>329 kB zipped &nbsp;·&nbsp; Chrome, Edge, Brave, Arc &amp; Firefox &nbsp;·&nbsp; Offline MKV &amp; Dolby E-AC-3 &nbsp;·&nbsp; Zero telemetry</sub>
 
 <br />
 
-<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-MIT-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/license-MIT-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/license-MIT-101114?style=flat&amp;labelColor=F4F5F7" alt="MIT License" /></picture></a>&nbsp;<a href="#install"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/browsers-Chrome%20%7C%20Edge%20%7C%20Firefox-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/browsers-Chrome%20%7C%20Edge%20%7C%20Firefox-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/browsers-Chrome%20%7C%20Edge%20%7C%20Firefox-101114?style=flat&amp;labelColor=F4F5F7" alt="Supported browsers" /></picture></a>&nbsp;<a href="#build"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/zip-310%20kB-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/zip-310%20kB-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/zip-310%20kB-101114?style=flat&amp;labelColor=F4F5F7" alt="Zipped bundle 310 kB" /></picture></a>&nbsp;<a href="https://github.com/anandakrishnone/floatpane/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/stars/anandakrishnone/floatpane?style=flat&amp;label=stars&amp;labelColor=0B0C0F&amp;color=181A1F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/stars/anandakrishnone/floatpane?style=flat&amp;label=stars&amp;labelColor=F4F5F7&amp;color=101114" /><img src="https://img.shields.io/github/stars/anandakrishnone/floatpane?style=flat&amp;label=stars&amp;labelColor=F4F5F7&amp;color=101114" alt="GitHub stars" /></picture></a>
+<a href="https://microsoftedge.microsoft.com/addons/detail/pmafpkohkhcgkchdlbpmodlgbbjdmfaa"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/Edge%20Add--ons-Install-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/Edge%20Add--ons-Install-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/Edge%20Add--ons-Install-101114?style=flat&amp;labelColor=F4F5F7" alt="Install from Microsoft Edge Add-ons" /></picture></a>&nbsp;<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-MIT-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/license-MIT-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/license-MIT-101114?style=flat&amp;labelColor=F4F5F7" alt="MIT License" /></picture></a>&nbsp;<a href="#install"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/browsers-Chrome%20%7C%20Edge%20%7C%20Firefox-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/browsers-Chrome%20%7C%20Edge%20%7C%20Firefox-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/browsers-Chrome%20%7C%20Edge%20%7C%20Firefox-101114?style=flat&amp;labelColor=F4F5F7" alt="Supported browsers" /></picture></a>&nbsp;<a href="#build"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/zip-329%20kB-181A1F?style=flat&amp;labelColor=0B0C0F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/zip-329%20kB-101114?style=flat&amp;labelColor=F4F5F7" /><img src="https://img.shields.io/badge/zip-329%20kB-101114?style=flat&amp;labelColor=F4F5F7" alt="Zipped bundle 329 kB" /></picture></a>&nbsp;<a href="https://github.com/anandakrishnone/floatpane/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/stars/anandakrishnone/floatpane?style=flat&amp;label=stars&amp;labelColor=0B0C0F&amp;color=181A1F" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/stars/anandakrishnone/floatpane?style=flat&amp;label=stars&amp;labelColor=F4F5F7&amp;color=101114" /><img src="https://img.shields.io/github/stars/anandakrishnone/floatpane?style=flat&amp;label=stars&amp;labelColor=F4F5F7&amp;color=101114" alt="GitHub stars" /></picture></a>
 
 <br />
 
@@ -37,6 +37,8 @@ FloatPane floats any video, live call, music strip, or picked webpage area into 
 ---
 
 ## Install
+
+- **Microsoft Edge Add-ons:** [Install FloatPane from Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/pmafpkohkhcgkchdlbpmodlgbbjdmfaa)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/icons/chrome-dark.svg" />
@@ -181,7 +183,7 @@ pnpm install        # Install dependencies and prepare WXT types
 pnpm dev            # Chrome / Chromium dev build with HMR
 pnpm dev:firefox    # Firefox dev build
 pnpm compile        # Strict TypeScript check (tsc --noEmit)
-pnpm test           # Run 17 Vitest unit & component suites (93 tests)
+pnpm test           # Run 17 Vitest unit & component suites (96 tests)
 pnpm build          # Production Chrome MV3 bundle (.output/chrome-mv3)
 pnpm build:firefox  # Production Firefox MV2 bundle (.output/firefox-mv2)
 pnpm zip            # Package Chrome Web Store submission ZIP
