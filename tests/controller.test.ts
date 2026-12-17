@@ -281,4 +281,53 @@ describe('FloatPaneController', () => {
       else delete (document as unknown as { exitPictureInPicture?: unknown }).exitPictureInPicture;
     }
   });
+
+  it('disables Float Video on generic webpages with <main> and zero videos so Pick Area is promoted', async () => {
+    document.body.innerHTML = `<main><article><h1>Article without video</h1></article></main>`;
+
+    const controller = new FloatPaneController(window, document);
+    await controller.init();
+
+    const status = await controller.getStatus();
+    expect(status.adapter.id).toBe('universal');
+    expect(status.videoCount).toBe(0);
+    expect(status.canPopMedia).toBe(false);
+    expect(status.media.ctaLabel).toBe('No Video');
+    expect(status.presets.some((p) => p.id === 'main-content' && p.available)).toBe(true);
+
+    controller.destroy();
+  });
+
+  it('re-asserts Auto-PiP MediaSession handler when a site overwrites it on video play', async () => {
+    const origMediaSession = Object.getOwnPropertyDescriptor(navigator, 'mediaSession');
+    const handlers = new Map<string, MediaSessionActionHandler | null>();
+    Object.defineProperty(navigator, 'mediaSession', {
+      value: {
+        setActionHandler: vi.fn((action: string, handler: MediaSessionActionHandler | null) => {
+          handlers.set(action, handler);
+        }),
+      },
+      configurable: true,
+    });
+
+    try {
+      const video = document.createElement('video');
+      document.body.appendChild(video);
+
+      const controller = new FloatPaneController(window, document);
+      await controller.init();
+      expect(typeof handlers.get('enterpictureinpicture')).toBe('function');
+
+      // Site player wipes MediaSession handler when playback starts
+      handlers.set('enterpictureinpicture', null);
+      video.dispatchEvent(new Event('play'));
+
+      expect(typeof handlers.get('enterpictureinpicture')).toBe('function');
+      controller.destroy();
+      expect(handlers.get('enterpictureinpicture')).toBeNull();
+    } finally {
+      if (origMediaSession) Object.defineProperty(navigator, 'mediaSession', origMediaSession);
+      else delete (navigator as unknown as { mediaSession?: unknown }).mediaSession;
+    }
+  });
 });
