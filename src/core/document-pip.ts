@@ -105,6 +105,7 @@ function resolveActionIcon(action: PiPAction): { icon?: PiPIconName; showLabel: 
 export class DocumentPiPEngine {
   private pipWindow: Window | null = null;
   private activeSession: AdapterSession | null = null;
+  private activeOnClose: (() => void) | null = null;
   private cleanupFns: Array<() => void> = [];
   private closing = false;
   private lastNonZeroVolume = 1;
@@ -152,6 +153,7 @@ export class DocumentPiPEngine {
 
     this.pipWindow = pipWin;
     this.activeSession = session;
+    this.activeOnClose = onClose ?? null;
     this.closing = false;
     this.cleanupFns = [];
 
@@ -182,6 +184,7 @@ export class DocumentPiPEngine {
 
     // Persist window size on user resize
     if (settings.rememberWindowSize) {
+      const minPersistHeight = session.presentation === 'mini-player' ? 64 : 120;
       let resizeTimer: number | null = null;
       const handleResize = () => {
         if (resizeTimer !== null) {
@@ -189,7 +192,7 @@ export class DocumentPiPEngine {
         }
         resizeTimer = this.hostWin.setTimeout(() => {
           resizeTimer = null;
-          if (!pipWin.closed && pipWin.innerWidth >= 200 && pipWin.innerHeight >= 120) {
+          if (!pipWin.closed && pipWin.innerWidth >= 200 && pipWin.innerHeight >= minPersistHeight) {
             void saveWindowSize(sizeKey, {
               width: pipWin.innerWidth,
               height: pipWin.innerHeight,
@@ -205,7 +208,7 @@ export class DocumentPiPEngine {
     }
 
     const handleTeardown = () => {
-      this.teardown(onClose);
+      this.teardown();
     };
 
     pipWin.addEventListener('pagehide', handleTeardown, { once: true });
@@ -230,7 +233,7 @@ export class DocumentPiPEngine {
     }
   }
 
-  private teardown(onClose?: () => void): void {
+  private teardown(): void {
     if (this.closing) return;
     this.closing = true;
 
@@ -250,6 +253,8 @@ export class DocumentPiPEngine {
       // Ignore adapter cleanup error
     }
 
+    const onClose = this.activeOnClose;
+    this.activeOnClose = null;
     this.pipWindow = null;
     this.activeSession = null;
     this.closing = false;
@@ -426,26 +431,6 @@ export class DocumentPiPEngine {
     }
 
     let onVideoSwapped: ((nextVideo: HTMLVideoElement) => void) | null = null;
-    if (session.observeActiveVideo) {
-      const stopObserving = session.observeActiveVideo((nextVideo) => {
-        if (this.closing || !this.pipWindow || this.pipWindow.closed) return;
-        if (nextVideo === session.video) return;
-        const prevVideo = session.video;
-        if (prevVideo && !prevVideo.paused) {
-          prevVideo.pause();
-        }
-        currentHandle?.restore();
-        session.video = nextVideo;
-        session.targetElement = nextVideo;
-        currentHandle = this.reparentNode(
-          nextVideo,
-          stage,
-          `Floating in FloatPane (${session.title})`,
-        );
-        onVideoSwapped?.(nextVideo);
-      });
-      this.cleanupFns.push(stopObserving);
-    }
 
     // Single-click video stage to play/pause; mouse wheel navigates Shorts/Reels
     if (session.presentation === 'reparent-video' && (session.video || session.togglePlay)) {
@@ -518,6 +503,27 @@ export class DocumentPiPEngine {
       onVideoSwapped = builtDock.onVideoSwapped;
       refreshDockActions = builtDock.refreshActions;
       main.appendChild(dockEl);
+    }
+
+    if (session.observeActiveVideo) {
+      const stopObserving = session.observeActiveVideo((nextVideo) => {
+        if (this.closing || !this.pipWindow || this.pipWindow.closed) return;
+        if (nextVideo === session.video) return;
+        const prevVideo = session.video;
+        if (prevVideo && !prevVideo.paused) {
+          prevVideo.pause();
+        }
+        currentHandle?.restore();
+        session.video = nextVideo;
+        session.targetElement = nextVideo;
+        currentHandle = this.reparentNode(
+          nextVideo,
+          stage,
+          `Floating in FloatPane (${session.title})`,
+        );
+        onVideoSwapped?.(nextVideo);
+      });
+      this.cleanupFns.push(stopObserving);
     }
 
     // Pure idle + hover reveal with 2.2s inactivity auto-hide (never hides while pointer rests on dock)
@@ -628,6 +634,7 @@ export class DocumentPiPEngine {
         return;
       }
 
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (session.presentation === 'reparent-element') return;
 
       if (event.key === ' ' || event.key.toLowerCase() === 'k') {
@@ -1016,12 +1023,13 @@ export class DocumentPiPEngine {
     const resolveTrackOptions = () => {
       if (isShorts) return [];
       if (session.subtitleTracks) return session.subtitleTracks();
-      if (!video?.textTracks || video.textTracks.length === 0) return [];
+      const curVid = getVideo();
+      if (!curVid?.textTracks || curVid.textTracks.length === 0) return [];
       const hasAdapterCc = (session.actions?.() ?? []).some((a) => a.id === 'captions');
       if (hasAdapterCc) return [];
       const tracks: Array<{ id: string; label: string; lang?: string; active: boolean }> = [];
-      for (let i = 0; i < video.textTracks.length; i += 1) {
-        const t = video.textTracks[i];
+      for (let i = 0; i < curVid.textTracks.length; i += 1) {
+        const t = curVid.textTracks[i];
         if (!t || (t.kind !== 'subtitles' && t.kind !== 'captions')) continue;
         tracks.push({
           id: `native-${i}`,
@@ -1034,11 +1042,12 @@ export class DocumentPiPEngine {
     };
 
     const selectTrackOption = (trackId: string | null) => {
+      const curVid = getVideo();
       if (session.selectSubtitleTrack) {
         session.selectSubtitleTrack(trackId);
-      } else if (video?.textTracks) {
-        for (let i = 0; i < video.textTracks.length; i += 1) {
-          const t = video.textTracks[i];
+      } else if (curVid?.textTracks) {
+        for (let i = 0; i < curVid.textTracks.length; i += 1) {
+          const t = curVid.textTracks[i];
           if (!t || (t.kind !== 'subtitles' && t.kind !== 'captions')) continue;
           t.mode = trackId === `native-${i}` ? 'showing' : 'disabled';
         }
@@ -1063,6 +1072,7 @@ export class DocumentPiPEngine {
 
     ccBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (audioMenu) audioMenu.hidden = true;
       const tracks = resolveTrackOptions();
       if (tracks.length === 1 && tracks[0]) {
         selectTrackOption(tracks[0].active ? null : tracks[0].id);
@@ -1086,7 +1096,7 @@ export class DocumentPiPEngine {
     const resolveAudioOptions = () => {
       if (isShorts) return [];
       if (session.audioTracks) return session.audioTracks();
-      const extVid = video as ExtendedAudioVideo | null;
+      const extVid = getVideo() as ExtendedAudioVideo | null;
       if (!extVid?.audioTracks || extVid.audioTracks.length < 2) return [];
       const tracks: Array<{ id: string; label: string; lang?: string; active: boolean }> = [];
       for (let i = 0; i < extVid.audioTracks.length; i += 1) {
@@ -1106,7 +1116,7 @@ export class DocumentPiPEngine {
       if (session.selectAudioTrack) {
         session.selectAudioTrack(trackId);
       } else {
-        const extVid = video as ExtendedAudioVideo | null;
+        const extVid = getVideo() as ExtendedAudioVideo | null;
         if (extVid?.audioTracks) {
           for (let i = 0; i < extVid.audioTracks.length; i += 1) {
             const t = extVid.audioTracks[i];
@@ -1589,7 +1599,7 @@ export class DocumentPiPEngine {
       if (event.key === 'Escape') {
         event.preventDefault();
         this.close();
-      } else if (event.key === ' ') {
+      } else if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key === ' ') {
         event.preventDefault();
         const playAction = session.actions?.().find((a) => a.id === 'play-pause');
         if (playAction) {
