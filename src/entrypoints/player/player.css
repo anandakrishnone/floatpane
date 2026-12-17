@@ -850,24 +850,24 @@ button {
   position: absolute;
   left: 50%;
   bottom: 28px;
-  transform: translateX(-50%);
+  transform: translateX(-50%) translateY(0);
   max-width: min(82%, 860px);
   z-index: 15;
   pointer-events: none;
   text-align: center;
-  transition: bottom 220ms var(--ease-out);
+  will-change: transform;
+  transition: transform 220ms var(--ease-out);
 }
 
 .fp-stage.hud-visible .fp-subtitle-stage {
-  bottom: 98px;
+  transform: translateX(-50%) translateY(-70px);
 }
 
 .fp-subtitle-pill {
   display: inline-block;
   padding: 6px 14px;
   border-radius: 8px;
-  background: rgba(6, 8, 12, 0.8);
-  backdrop-filter: blur(8px);
+  background: rgba(6, 8, 12, 0.88);
   color: #ffffff;
   font-weight: 500;
   line-height: 1.4;
@@ -988,23 +988,37 @@ button {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.22);
   overflow: hidden;
-  transition: height 150ms var(--ease-out);
+  transform-origin: center;
+  transition: transform 150ms var(--ease-out);
 }
 
 .fp-seek-wrap:hover .fp-seek-track,
 .fp-seek-wrap.scrubbing .fp-seek-track {
-  height: 5px;
+  transform: scaleY(1.66);
 }
 
 .fp-seek-fill {
+  width: 100%;
   height: 100%;
   background: #ffffff;
   border-radius: 999px;
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
   pointer-events: none;
+}
+
+.fp-seek-thumb-pos {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateX(0%);
+  will-change: transform;
 }
 
 .fp-seek-thumb {
   position: absolute;
+  left: 0;
   top: 50%;
   width: 12px;
   height: 12px;
@@ -1046,8 +1060,10 @@ button {
 
 .fp-seek-tip {
   position: absolute;
+  left: 0;
   bottom: 20px;
-  transform: translateX(-50%);
+  transform: translate3d(0, 0, 0) translateX(-50%);
+  will-change: transform;
   padding: 3px 7px;
   border-radius: 6px;
   background: rgba(15, 15, 18, 0.94);
@@ -1056,6 +1072,12 @@ button {
   font-size: 10.5px;
   color: #fff;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+
+.fp-seek-tip.visible {
+  opacity: 1;
 }
 
 /* Controls Row */
