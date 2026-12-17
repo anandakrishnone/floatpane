@@ -85,6 +85,7 @@ export interface AdapterContext {
   settings: FloatPaneSettings;
   siteConfig: EffectiveSiteConfig;
   presetId?: string;
+  bestVideo?: { video: HTMLVideoElement; score: number; playing: boolean; area: number } | null;
   getSiteConfig?: () => EffectiveSiteConfig;
   onUpdateSiteOverride?: (patch: Partial<import('./settings').SiteOverride>) => void | Promise<void>;
 }
