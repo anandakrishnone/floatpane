@@ -1,11 +1,32 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getSettings, resetSiteOverride, saveSettings } from '../../shared/storage';
-import { DEFAULT_SETTINGS, type FloatPaneSettings } from '../../types/settings';
+import { DEFAULT_SETTINGS, type FloatPaneSettings, type SiteOverride } from '../../types/settings';
 
 const SEEK_OPTIONS = [5, 10, 15, 30] as const;
 
 function isMacOS(): boolean {
   return typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
+}
+
+function getShortcutsUrl(): string {
+  if (typeof navigator !== 'undefined' && /\bEdg\//.test(navigator.userAgent)) {
+    return 'edge://extensions/shortcuts';
+  }
+  return 'chrome://extensions/shortcuts';
+}
+
+function formatOverrideSummary(override: SiteOverride): string {
+  const parts: string[] = [];
+  if (override.enabled === false) parts.push('Paused');
+  if (override.autoPiP !== undefined) parts.push(`Auto-PiP: ${override.autoPiP ? 'on' : 'off'}`);
+  if (override.autoScroll !== undefined) {
+    parts.push(`Auto-Scroll: ${override.autoScroll ? 'on' : 'off'}`);
+  }
+  if (override.drmSafeMode !== undefined) {
+    parts.push(`DRM Safe: ${override.drmSafeMode ? 'on' : 'off'}`);
+  }
+  if (override.preferredMode !== undefined) parts.push(`Mode: ${override.preferredMode}`);
+  return parts.length > 0 ? parts.join(' · ') : 'Custom site rule';
 }
 
 export default function App() {
@@ -136,11 +157,7 @@ export default function App() {
             <div class="fp-row" key={hostname}>
               <div class="fp-row-meta">
                 <div class="fp-row-title">{hostname}</div>
-                <div class="fp-row-sub">
-                  {override.autoPiP !== undefined
-                    ? `Auto-PiP: ${override.autoPiP ? 'on' : 'off'}`
-                    : 'Custom site rule'}
-                </div>
+                <div class="fp-row-sub">{formatOverrideSummary(override)}</div>
               </div>
               <button
                 type="button"
@@ -167,7 +184,7 @@ export default function App() {
       </section>
 
       <footer class="fp-foot-note">
-        Customize keys in <code>chrome://extensions/shortcuts</code>
+        Customize keys in <code>{getShortcutsUrl()}</code>
       </footer>
     </main>
   );
