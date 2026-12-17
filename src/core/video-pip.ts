@@ -20,12 +20,7 @@ export interface LiveDvrWindow {
 export function getLiveDvrWindow(doc: Document, video: HTMLVideoElement): LiveDvrWindow | null {
   const seekable = video.seekable;
   const hasSeekable = Boolean(seekable && seekable.length > 0);
-  const liveBadge = doc.querySelector<HTMLElement>('.ytp-live-badge');
-  const hasVisibleYtLiveBadge = Boolean(
-    liveBadge && liveBadge.offsetParent !== null && !liveBadge.hidden,
-  );
-  const isYtLive =
-    Boolean(doc.querySelector('.html5-video-player.ytp-live')) || hasVisibleYtLiveBadge;
+  const finiteDuration = Number.isFinite(video.duration) && video.duration <= 86400 * 7;
 
   let start = 0;
   let end = 0;
@@ -36,11 +31,21 @@ export function getLiveDvrWindow(doc: Document, video: HTMLVideoElement): LiveDv
     } catch {
       return null;
     }
-  } else if (isYtLive && Number.isFinite(video.duration) && video.duration >= 15) {
-    start = 0;
-    end = video.duration;
-  } else {
-    return null;
+  }
+
+  let isYtLive = Boolean(doc.querySelector('.html5-video-player.ytp-live'));
+  if (!isYtLive && (!finiteDuration || start > 5 || !hasSeekable)) {
+    const liveBadge = doc.querySelector<HTMLElement>('.ytp-live-badge');
+    isYtLive = Boolean(liveBadge && !liveBadge.hidden && liveBadge.offsetParent !== null);
+  }
+
+  if (!hasSeekable) {
+    if (isYtLive && Number.isFinite(video.duration) && video.duration >= 15) {
+      start = 0;
+      end = video.duration;
+    } else {
+      return null;
+    }
   }
 
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
@@ -49,7 +54,7 @@ export function getLiveDvrWindow(doc: Document, video: HTMLVideoElement): LiveDv
   // Ignore sentinel 2^32 live ranges (e.g. Shaka Player on JioHotstar live streams)
   if (duration > 86400 * 7) return null;
   const behindLive = Math.max(0, end - video.currentTime);
-  const isLive = !Number.isFinite(video.duration) || video.duration > 86400 * 7 || start > 5 || isYtLive;
+  const isLive = !finiteDuration || start > 5 || isYtLive;
   if (!isLive) return null;
 
   // Expose back/forward controls when there is a meaningful DVR window or user skipped back
@@ -213,17 +218,39 @@ export class VideoPiPEngine {
     this.mediaSyncCleanup = null;
 
     let followUpTimer: number | null = null;
+    let heartbeat: number | null = null;
     const win = this.doc.defaultView ?? (typeof window !== 'undefined' ? window : null);
 
     const hasTrackNav = () =>
       (session?.actions?.() ?? []).some(
         (a) => a.id === 'prev-short' || a.id === 'prev' || a.id === 'next-short' || a.id === 'next',
       );
+    const cachedTrackNav = hasTrackNav();
+
+    const ensureDvrHeartbeat = (active: boolean) => {
+      if (!win) return;
+      if (active && heartbeat === null) {
+        // Lightweight position-only update for rolling live DVR buffers; never runs on standard VODs
+        heartbeat = win.setInterval(() => {
+          if (this.activeVideo !== video) return;
+          if (!this.syncLiveDvrPosition(video)) {
+            if (heartbeat !== null) {
+              win.clearInterval(heartbeat);
+              heartbeat = null;
+            }
+          }
+        }, 2000);
+      } else if (!active && heartbeat !== null) {
+        win.clearInterval(heartbeat);
+        heartbeat = null;
+      }
+    };
 
     const runSync = () => {
       if (this.activeVideo !== video) return;
       const dvrSynced = this.syncLiveDvrPosition(video);
-      if (dvrSynced || hasTrackNav()) {
+      ensureDvrHeartbeat(dvrSynced);
+      if (dvrSynced || cachedTrackNav) {
         this.registerMediaSessionActions(video, session, seekSeconds, dvrSynced);
       }
     };
@@ -253,8 +280,6 @@ export class VideoPiPEngine {
     }
     win?.addEventListener('yt-navigate-finish', scheduleSync);
 
-    const heartbeat = win ? win.setInterval(runSync, 1000) : null;
-
     this.mediaSyncCleanup = () => {
       for (const evt of events) {
         video.removeEventListener(evt, scheduleSync);
@@ -266,6 +291,7 @@ export class VideoPiPEngine {
       }
       if (win && heartbeat !== null) {
         win.clearInterval(heartbeat);
+        heartbeat = null;
       }
     };
   }
