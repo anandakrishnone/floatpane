@@ -552,4 +552,17 @@ describe('DocumentPiPEngine', () => {
     expect(engine.isActive()).toBe(false);
     expect(onClose2).toHaveBeenCalledTimes(1);
   });
+
+  it('appends custom captionFontSize override after base Document PiP stylesheet so CSS cascade preserves it', async () => {
+    const { getDocumentPiPBaseStyles } = await import('../src/core/pip-styles');
+    const css = getDocumentPiPBaseStyles(22);
+    const defaultIdx = css.indexOf('--fp-caption-size: 15px') !== -1
+      ? css.indexOf('--fp-caption-size: 15px')
+      : css.indexOf('--fp-caption-size:15px');
+    const overrideIdx = css.lastIndexOf('--fp-caption-size:22px');
+    expect(overrideIdx).toBeGreaterThan(-1);
+    if (defaultIdx !== -1) {
+      expect(overrideIdx).toBeGreaterThan(defaultIdx);
+    }
+  });
 });
