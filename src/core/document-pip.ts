@@ -340,6 +340,11 @@ export class DocumentPiPEngine {
     let sidePanelHandle: ReparentHandle | null = null;
     const sidePanelToggleBtns: HTMLButtonElement[] = [];
 
+    this.cleanupFns.push(() => {
+      sidePanelHandle?.restore();
+      sidePanelHandle = null;
+    });
+
     const syncSidePanelToggleState = (open: boolean) => {
       for (const btn of sidePanelToggleBtns) {
         btn.dataset.active = String(open);
@@ -358,10 +363,6 @@ export class DocumentPiPEngine {
               panelBody,
               `${session.sidePanel.label} floating in FloatPane`,
             );
-            this.cleanupFns.push(() => {
-              sidePanelHandle?.restore();
-              sidePanelHandle = null;
-            });
           }
         }
         sidePanelEl.hidden = false;
@@ -548,10 +549,25 @@ export class DocumentPiPEngine {
         }, 2200);
       };
 
+      let lastPointerWakeAt = 0;
+
       const showControls = () => {
-        shell.dataset.controlsVisible = 'true';
-        shell.dataset.idle = 'false';
+        if (shell.dataset.controlsVisible !== 'true') {
+          shell.dataset.controlsVisible = 'true';
+        }
+        if (shell.dataset.idle !== 'false') {
+          shell.dataset.idle = 'false';
+        }
+        lastPointerWakeAt = Date.now();
         scheduleAutoHide();
+      };
+
+      const onPointerMove = () => {
+        const now = Date.now();
+        if (shell.dataset.controlsVisible === 'true' && now - lastPointerWakeAt < 150) {
+          return;
+        }
+        showControls();
       };
 
       const hideControls = () => {
@@ -562,7 +578,7 @@ export class DocumentPiPEngine {
       };
 
       main.addEventListener('pointerenter', showControls);
-      main.addEventListener('pointermove', showControls);
+      main.addEventListener('pointermove', onPointerMove);
       main.addEventListener('pointerleave', hideControls);
 
       if (dockEl) {
@@ -581,7 +597,7 @@ export class DocumentPiPEngine {
       this.cleanupFns.push(() => {
         clearIdleTimer();
         main.removeEventListener('pointerenter', showControls);
-        main.removeEventListener('pointermove', showControls);
+        main.removeEventListener('pointermove', onPointerMove);
         main.removeEventListener('pointerleave', hideControls);
       });
     }
@@ -1020,12 +1036,14 @@ export class DocumentPiPEngine {
     rightGroup.appendChild(actionsHost);
 
     // Built-in Subtitle Track Switcher (hidden on Shorts & Reels — zero caption clutter)
-    const resolveTrackOptions = () => {
+    let cachedHasAdapterCc = false;
+    const resolveTrackOptions = (hasAdapterCcOverride?: boolean) => {
       if (isShorts) return [];
       if (session.subtitleTracks) return session.subtitleTracks();
       const curVid = getVideo();
       if (!curVid?.textTracks || curVid.textTracks.length === 0) return [];
-      const hasAdapterCc = (session.actions?.() ?? []).some((a) => a.id === 'captions');
+      const hasAdapterCc =
+        hasAdapterCcOverride !== undefined ? hasAdapterCcOverride : cachedHasAdapterCc;
       if (hasAdapterCc) return [];
       const tracks: Array<{ id: string; label: string; lang?: string; active: boolean }> = [];
       for (let i = 0; i < curVid.textTracks.length; i += 1) {
@@ -1193,9 +1211,9 @@ export class DocumentPiPEngine {
     rightGroup.appendChild(ccWrap);
 
     let lastTrackSig = '';
-    const renderTrackPicker = () => {
+    const renderTrackPicker = (hasAdapterCcOverride?: boolean) => {
       if (!ccWrap || !ccBtn || !ccMenu) return;
-      const tracks = resolveTrackOptions();
+      const tracks = resolveTrackOptions(hasAdapterCcOverride);
       if (tracks.length === 0) {
         ccWrap.hidden = true;
         return;
@@ -1236,17 +1254,21 @@ export class DocumentPiPEngine {
         appendOption(track.id, track.label, track.active);
       }
     };
-    renderTrackPicker();
 
     let lastActionsSignature = '';
     let lastActionIdsSignature = '';
-    const renderAdapterActions = () => {
-      if (!session.actions) return;
+    const renderAdapterActions = (): boolean => {
+      if (!session.actions) {
+        cachedHasAdapterCc = false;
+        return false;
+      }
       const actions = session.actions();
+      const hasCc = actions.some((a) => a.id === 'captions');
+      cachedHasAdapterCc = hasCc;
       const sig = actions
         .map((a) => `${a.id}|${a.label}|${Boolean(a.active)}|${Boolean(a.danger)}|${Boolean(a.disabled)}`)
         .join(';;');
-      if (sig === lastActionsSignature) return;
+      if (sig === lastActionsSignature) return hasCc;
       lastActionsSignature = sig;
 
       const idsSig = actions.map((a) => a.id).join('|');
@@ -1277,7 +1299,7 @@ export class DocumentPiPEngine {
             break;
           }
         }
-        if (allUpdatedInPlace) return;
+        if (allUpdatedInPlace) return hasCc;
       }
 
       lastActionIdsSignature = idsSig;
@@ -1285,11 +1307,14 @@ export class DocumentPiPEngine {
       for (const action of actions) {
         actionsHost.appendChild(this.createActionButton(pipDoc, action, () => {
           lastActionsSignature = '';
-          renderAdapterActions();
+          const nextHasCc = renderAdapterActions();
+          renderTrackPicker(nextHasCc);
         }));
       }
+      return hasCc;
     };
-    renderAdapterActions();
+    const initialHasCc = renderAdapterActions();
+    renderTrackPicker(initialHasCc);
 
     if (video && !isShorts) {
       speedBtn = pipDoc.createElement('button');
@@ -1344,104 +1369,200 @@ export class DocumentPiPEngine {
     controlsRow.append(leftGroup, rightGroup);
     dock.appendChild(controlsRow);
 
-    // Sync UI state smoothly from video, chapters & adapter actions
+    // Dedicated event-driven sync lanes with dirty-checking (zero DOM thrashing on timeupdate)
     let lastPlayState: boolean | null = null;
     let lastMuteState: boolean | null = null;
+    let lastSpeedText = '';
+    let lastVolSliderVal = '';
+    let lastVolPctText = '';
+    let lastVolBoost = '';
+    let lastTimeText = '';
+    let lastLiveFlag = '';
+    let lastAriaMax = '';
+    let lastAriaNow = '';
+    let lastChapterLabel = '';
+    let slowPollTicks = 0;
 
-    const syncState = () => {
+    const syncPlaybackMeta = () => {
       const curVid = getVideo();
-      if (curVid) {
-        const isPaused = curVid.paused;
-        if (playBtn && lastPlayState !== isPaused) {
-          lastPlayState = isPaused;
-          setButtonIcon(pipDoc, playBtn, isPaused ? 'play' : 'pause');
-          playBtn.setAttribute('aria-label', isPaused ? 'Play' : 'Pause');
-        }
+      if (!curVid) return;
 
-        const level = Math.max(0, Math.min(maxVol, getEffectiveVolume()));
-        const isMuted = session.getVolume ? level <= 0.001 : curVid.muted || level <= 0.001;
-        if (muteBtn && lastMuteState !== isMuted) {
-          lastMuteState = isMuted;
-          setButtonIcon(pipDoc, muteBtn, isMuted ? 'muted' : 'volume');
-          muteBtn.setAttribute('aria-label', isMuted ? 'Unmute' : 'Mute');
-        }
-        if (volSlider && pipDoc.activeElement !== volSlider) {
-          volSlider.value = String(isMuted ? 0 : level);
-          volSlider.dataset.boost = level > 1.001 ? 'true' : 'false';
-          volSlider.title = `Volume ${Math.round((isMuted ? 0 : level) * 100)}%`;
-        }
-        if (volPctEl) {
-          volPctEl.textContent = `${Math.round((isMuted ? 0 : level) * 100)}%`;
-          volPctEl.dataset.boost = level > 1.001 ? 'true' : 'false';
-        }
-        renderTrackPicker();
-        renderAudioPicker();
+      const isPaused = curVid.paused;
+      if (playBtn && lastPlayState !== isPaused) {
+        lastPlayState = isPaused;
+        setButtonIcon(pipDoc, playBtn, isPaused ? 'play' : 'pause');
+        playBtn.setAttribute('aria-label', isPaused ? 'Play' : 'Pause');
+      }
 
-        if (speedBtn) {
-          speedBtn.textContent = `${clampRate(curVid.playbackRate || 1)}×`;
-        }
+      const level = Math.max(0, Math.min(maxVol, getEffectiveVolume()));
+      const isMuted = session.getVolume ? level <= 0.001 : curVid.muted || level <= 0.001;
+      if (muteBtn && lastMuteState !== isMuted) {
+        lastMuteState = isMuted;
+        setButtonIcon(pipDoc, muteBtn, isMuted ? 'muted' : 'volume');
+        muteBtn.setAttribute('aria-label', isMuted ? 'Unmute' : 'Mute');
+      }
 
-        const dur = curVid.duration;
-        const cur = curVid.currentTime;
-        const chapters = session.chapters ? session.chapters() : [];
-        rebuildSegments(chapters, dur);
+      const effectiveVal = isMuted ? 0 : level;
+      const valStr = String(effectiveVal);
+      const boostStr = level > 1.001 ? 'true' : 'false';
+      const pctText = `${Math.round(effectiveVal * 100)}%`;
 
-        if (scrubberEl && timeEl) {
-          if (Number.isFinite(dur) && dur > 0) {
-            scrubberEl.setAttribute('aria-disabled', 'false');
-            scrubberEl.setAttribute('aria-valuemax', String(Math.round(dur)));
-            scrubberEl.setAttribute('aria-valuenow', String(Math.round(cur)));
-            timeEl.dataset.live = 'false';
-            timeEl.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+      if (volSlider && pipDoc.activeElement !== volSlider && (valStr !== lastVolSliderVal || boostStr !== lastVolBoost)) {
+        lastVolSliderVal = valStr;
+        volSlider.value = valStr;
+        volSlider.dataset.boost = boostStr;
+        volSlider.title = `Volume ${pctText}`;
+      }
+      if (volPctEl && (pctText !== lastVolPctText || boostStr !== lastVolBoost)) {
+        lastVolPctText = pctText;
+        volPctEl.textContent = pctText;
+        volPctEl.dataset.boost = boostStr;
+      }
+      lastVolBoost = boostStr;
 
-            let activeChapterTitle = '';
-            for (const seg of segments) {
-              const span = Math.max(0.01, seg.end - seg.start);
-              const ratio = Math.max(0, Math.min(1, (cur - seg.start) / span));
-              seg.fillEl.style.width = `${(ratio * 100).toFixed(2)}%`;
-              if (cur >= seg.start) {
-                activeChapterTitle = seg.title;
-              }
-            }
-
-            if (chapterLabelEl && !hoveredChapterText) {
-              chapterLabelEl.textContent = activeChapterTitle;
-            }
-          } else {
-            scrubberEl.setAttribute('aria-disabled', 'true');
-            timeEl.dataset.live = 'true';
-            timeEl.textContent = 'LIVE';
-            for (const seg of segments) {
-              seg.fillEl.style.width = '100%';
-            }
-            if (chapterLabelEl && !hoveredChapterText) {
-              chapterLabelEl.textContent = '';
-            }
-          }
+      if (speedBtn) {
+        const nextSpeed = `${clampRate(curVid.playbackRate || 1)}×`;
+        if (nextSpeed !== lastSpeedText) {
+          lastSpeedText = nextSpeed;
+          speedBtn.textContent = nextSpeed;
         }
       }
-      renderAdapterActions();
     };
 
-    syncState();
+    const syncChapters = () => {
+      const curVid = getVideo();
+      if (!curVid) return;
+      const chapters = session.chapters ? session.chapters() : [];
+      rebuildSegments(chapters, curVid.duration);
+    };
 
-    const intervalId = pipWin.setInterval(syncState, 500);
+    const syncTimeline = () => {
+      const curVid = getVideo();
+      if (!curVid || !scrubberEl || !timeEl) return;
+
+      const dur = curVid.duration;
+      const cur = curVid.currentTime;
+      if (segments.length === 0) {
+        rebuildSegments(session.chapters ? session.chapters() : [], dur);
+      }
+
+      if (Number.isFinite(dur) && dur > 0) {
+        if (lastLiveFlag !== 'false') {
+          lastLiveFlag = 'false';
+          scrubberEl.setAttribute('aria-disabled', 'false');
+          timeEl.dataset.live = 'false';
+        }
+        const ariaMax = String(Math.round(dur));
+        if (ariaMax !== lastAriaMax) {
+          lastAriaMax = ariaMax;
+          scrubberEl.setAttribute('aria-valuemax', ariaMax);
+        }
+        const ariaNow = String(Math.round(cur));
+        if (ariaNow !== lastAriaNow) {
+          lastAriaNow = ariaNow;
+          scrubberEl.setAttribute('aria-valuenow', ariaNow);
+        }
+        const nextTime = `${formatTime(cur)} / ${formatTime(dur)}`;
+        if (nextTime !== lastTimeText) {
+          lastTimeText = nextTime;
+          timeEl.textContent = nextTime;
+        }
+
+        let activeChapterTitle = '';
+        for (const seg of segments) {
+          const span = Math.max(0.01, seg.end - seg.start);
+          const ratio = Math.max(0, Math.min(1, (cur - seg.start) / span));
+          const nextTransform = `scaleX(${ratio.toFixed(4)})`;
+          if (seg.fillEl.style.transform !== nextTransform) {
+            seg.fillEl.style.transform = nextTransform;
+          }
+          if (cur >= seg.start) {
+            activeChapterTitle = seg.title;
+          }
+        }
+
+        if (chapterLabelEl && !hoveredChapterText && activeChapterTitle !== lastChapterLabel) {
+          lastChapterLabel = activeChapterTitle;
+          chapterLabelEl.textContent = activeChapterTitle;
+        }
+      } else {
+        if (lastLiveFlag !== 'true') {
+          lastLiveFlag = 'true';
+          scrubberEl.setAttribute('aria-disabled', 'true');
+          timeEl.dataset.live = 'true';
+          lastTimeText = 'LIVE';
+          timeEl.textContent = 'LIVE';
+          for (const seg of segments) {
+            seg.fillEl.style.transform = 'scaleX(1)';
+          }
+        }
+        if (chapterLabelEl && !hoveredChapterText && lastChapterLabel !== '') {
+          lastChapterLabel = '';
+          chapterLabelEl.textContent = '';
+        }
+      }
+    };
+
+    const syncActionsAndTracks = () => {
+      const hasCc = renderAdapterActions();
+      renderTrackPicker(hasCc);
+      renderAudioPicker();
+    };
+
+    const syncAll = () => {
+      syncPlaybackMeta();
+      syncChapters();
+      syncTimeline();
+      syncActionsAndTracks();
+    };
+
+    syncAll();
+
+    // Low-frequency lane for dynamic adapter buttons (Skip Ad/Intro, CC, Live Chat) and late-hydrating chapters
+    const intervalId = pipWin.setInterval(() => {
+      slowPollTicks += 1;
+      syncActionsAndTracks();
+      if (session.chapters && segments.length <= 1 && slowPollTicks % 3 === 0) {
+        syncChapters();
+        syncTimeline();
+      }
+    }, 1200);
     this.cleanupFns.push(() => pipWin.clearInterval(intervalId));
 
-    const mediaEvents = ['play', 'pause', 'ratechange', 'volumechange', 'timeupdate', 'loadedmetadata'] as const;
+    const handleMetadata = () => {
+      syncPlaybackMeta();
+      syncChapters();
+      syncTimeline();
+      syncActionsAndTracks();
+    };
+    const handleDuration = () => {
+      syncChapters();
+      syncTimeline();
+    };
+
     let listenedVideo: HTMLVideoElement | null = null;
     const bindVideoEvents = (target: HTMLVideoElement | null) => {
       if (listenedVideo === target) return;
       if (listenedVideo) {
-        for (const ev of mediaEvents) {
-          listenedVideo.removeEventListener(ev, syncState);
-        }
+        listenedVideo.removeEventListener('play', syncPlaybackMeta);
+        listenedVideo.removeEventListener('pause', syncPlaybackMeta);
+        listenedVideo.removeEventListener('ratechange', syncPlaybackMeta);
+        listenedVideo.removeEventListener('volumechange', syncPlaybackMeta);
+        listenedVideo.removeEventListener('timeupdate', syncTimeline);
+        listenedVideo.removeEventListener('seeked', syncTimeline);
+        listenedVideo.removeEventListener('durationchange', handleDuration);
+        listenedVideo.removeEventListener('loadedmetadata', handleMetadata);
       }
       listenedVideo = target;
       if (target) {
-        for (const ev of mediaEvents) {
-          target.addEventListener(ev, syncState);
-        }
+        target.addEventListener('play', syncPlaybackMeta);
+        target.addEventListener('pause', syncPlaybackMeta);
+        target.addEventListener('ratechange', syncPlaybackMeta);
+        target.addEventListener('volumechange', syncPlaybackMeta);
+        target.addEventListener('timeupdate', syncTimeline);
+        target.addEventListener('seeked', syncTimeline);
+        target.addEventListener('durationchange', handleDuration);
+        target.addEventListener('loadedmetadata', handleMetadata);
       }
     };
 
@@ -1454,11 +1575,15 @@ export class DocumentPiPEngine {
         bindVideoEvents(nextVideo);
         lastPlayState = null;
         lastMuteState = null;
-        syncState();
+        lastTimeText = '';
+        lastLiveFlag = '';
+        lastChapterLabel = '';
+        lastSegmentSignature = '';
+        syncAll();
       },
       refreshActions: () => {
         lastActionsSignature = '';
-        renderAdapterActions();
+        syncActionsAndTracks();
       },
     };
   }
